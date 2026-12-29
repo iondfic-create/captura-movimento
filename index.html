@@ -317,6 +317,18 @@ function suavizar(serie) {
   }));
 }
 
+// membro perdido repete o mesmo array: troca a pausa e o salto por uma transição até a próxima pose boa
+function ligar(serie) {
+  const r = [...serie];
+  for (let i = 1, j; i < serie.length; i = j) {
+    for (j = i; serie[j] && serie[j] === serie[i - 1]; j++);
+    if (j === i) j++;
+    else if (j < serie.length)
+      for (let k = i; k < j; k++) r[k] = serie[i - 1].map((v, n) => v + (serie[j][n] - v) * (k - i + 1) / (j - i + 1));
+  }
+  return r;
+}
+
 function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy, andar = false, juntas = true) {
   const bones = {};
   // antebraço segue o braço, canela segue a perna
@@ -324,7 +336,7 @@ function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy,
   const gravar = (osso, serie, inicio) => {
     if (!serie.length) return;
     const chaves = {};
-    suavizar(serie).forEach((r, i) => chaves[((inicio + i) / fps).toFixed(2)] = r.map(v => Math.round(v * 10) / 10));
+    suavizar(ligar(serie)).forEach((r, i) => chaves[((inicio + i) / fps).toFixed(2)] = r.map(v => Math.round(v * 10) / 10));
     bones[osso] = {rotation: chaves};
   };
   // fora do quadro: repete a última pose boa
@@ -645,7 +657,7 @@ $('arq').onchange = async () => {
       const foi = esperar(v, 'seeked');
       v.currentTime = (i + 0.5) / fps;
       await foi;
-      const r = detector.detectForVideo(v, relogio += 50);
+      const r = detector.detectForVideo(v, relogio += 1000 / fps);
       pontos.push(r.worldLandmarks[0]);
       imagens.push(r.landmarks[0]);
       $('st').textContent = `Analisando ${i + 1}/${total}`;
