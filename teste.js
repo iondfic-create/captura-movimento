@@ -2,7 +2,7 @@
 const assert = require('assert'), fs = require('fs');
 const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 const calc = html.match(/<script id="calc">([\s\S]*?)<\/script>/)[1];
-const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar, corrigirBracos, aprumar}')();
+const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar, corrigirBracos, aprumar, separar, invasao}')();
 const q = {head: [0, 0, 0], rightArm: {d: {x: 0, y: -1, z: 0}, c: null}};
 const anim = f.animacao([q, q, q], 'x', false, null, true, 15);
 const linha = f.editar(f.amostrar(anim, 15), [{tipo: 'repetir', a: 0, b: 3}]);
@@ -36,4 +36,13 @@ assert.deepStrictEqual(op('forca', 2).map(q => q.rightArm[0]), [0, 40]);
 const torta = {d: {x: 0, y: -Math.cos(0.3), z: Math.sin(0.3)}, c: null};
 const reto = f.aprumar([{rightLeg: torta, leftLeg: torta}])[0];
 assert.ok(Math.abs(reto.rightLeg.d.z) < 1e-9 && reto.rightLeg.d.y < -0.999);
+// braço enfiado no tronco sai; braço em repouso não muda
+const ossos = f.modelo()['minecraft:geometry'][0].bones;
+for (const z of [25, -25]) {
+  const dentro = {rightArm: [0, 0, z]};
+  const antes = f.invasao(dentro, 'rightArm', ['body'], ossos);
+  const depois = f.invasao(f.separar([dentro], ['tronco'])[0], 'rightArm', ['body'], ossos);
+  assert.ok(antes ? depois < 0.01 : depois === 0, z + ' ' + antes + ' ' + depois);
+}
+assert.deepStrictEqual(f.separar([{rightArm: [0, 0, 0]}], ['tronco', 'cabeca'])[0].rightArm, [0, 0, 0]);
 console.log('ok');

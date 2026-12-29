@@ -75,6 +75,7 @@ button:disabled{pointer-events:none}
 <button type="button" id="abrirJuntas" data-info="Abre a tela para escolher quais cotovelos e joelhos dobram.">Articulações</button>
 <label data-info="Braços e pernas giram no próprio eixo. Aparece com cotovelo ou joelho dobrado." class="chip"><input type="checkbox" id="torcao" checked><span>Torção</span></label>
 <label data-info="A animação repete sem parar, sem salto entre o fim e o começo." class="chip"><input type="checkbox" id="loop"><span>Repetir (loop)</span></label>
+<button type="button" id="abrirColisao" data-info="Escolhe quais partes não podem entrar uma dentro da outra.">Não atravessar</button>
 <label data-info="O corpo sobe e desce ao pular e agachar. Precisa das pernas no quadro." class="chip"><input type="checkbox" id="altura" checked><span>Pular e agachar</span></label>
 </div>
 </section>
@@ -190,6 +191,18 @@ button:disabled{pointer-events:none}
 <label class="chip" data-info="Dobra o cotovelo esquerdo."><input type="checkbox" value="leftArm" checked><span>Cotovelo esq.</span></label>
 <label class="chip" data-info="Dobra o joelho direito."><input type="checkbox" value="rightLeg" checked><span>Joelho dir.</span></label>
 <label class="chip" data-info="Dobra o joelho esquerdo."><input type="checkbox" value="leftLeg" checked><span>Joelho esq.</span></label>
+</div>
+<form method="dialog"><button>Pronto</button></form>
+</dialog>
+
+<dialog id="dColisao" aria-label="Não atravessar">
+<h2>Não atravessar</h2>
+<div class="linha" id="colisao">
+<label class="chip" data-info="Braços não entram no tronco."><input type="checkbox" value="tronco"><span>Braços × tronco</span></label>
+<label class="chip" data-info="Braços não entram na cabeça."><input type="checkbox" value="cabeca"><span>Braços × cabeça</span></label>
+<label class="chip" data-info="Um braço não entra no outro."><input type="checkbox" value="bracos"><span>Braço × braço</span></label>
+<label class="chip" data-info="Uma perna não entra na outra."><input type="checkbox" value="pernas"><span>Perna × perna</span></label>
+<label class="chip" data-info="Braços não entram nas pernas."><input type="checkbox" value="maos"><span>Braços × pernas</span></label>
 </div>
 <form method="dialog"><button>Pronto</button></form>
 </dialog>
@@ -585,6 +598,67 @@ function modelo() {
   return {format_version: '1.12.0', 'minecraft:geometry': [{
     description: {identifier: 'geometry.mocap', texture_width: 64, texture_height: 64}, bones}]};
 }
+
+// Colisão: cada parte vira uma fileira de bolinhas [ponto do modelo, osso, raio]
+const PARTES_CORPO = (() => {
+  const membro = (osso, filho, x, topo) => [3, 5, 7, 9, 11].map(d => [[x, topo - d, 0], d > 6 ? filho : osso, 2]);
+  return {
+    body: [-2, 2].flatMap(x => [14, 18, 22].map(y => [[x, y, 0], 'body', 2])),
+    head: [[[0, 28, 0], 'head', 4]],
+    rightArm: membro('rightArm', 'rightForearm', -6, 23), leftArm: membro('leftArm', 'leftForearm', 6, 23),
+    rightLeg: membro('rightLeg', 'rightShin', -2, 12), leftLeg: membro('leftLeg', 'leftShin', 2, 12),
+  };
+})();
+// par escolhido na tela -> [parte que se afasta, obstáculo]
+const PARES = {
+  tronco: [['rightArm', 'body'], ['leftArm', 'body']],
+  cabeca: [['rightArm', 'head'], ['leftArm', 'head']],
+  bracos: [['rightArm', 'leftArm'], ['leftArm', 'rightArm']],
+  pernas: [['rightLeg', 'leftLeg'], ['leftLeg', 'rightLeg']],
+  maos: [['rightArm', 'rightLeg'], ['rightArm', 'leftLeg'], ['leftArm', 'rightLeg'], ['leftArm', 'leftLeg']],
+};
+
+// quanto a parte está enfiada nos obstáculos (0 = livre)
+function invasao(pose, parte, obstaculos, ossos) {
+  const bolas = nome => PARTES_CORPO[nome].map(([ponto, osso, r]) => [posar(ponto, ossos.find(o => o.name === osso), pose, ossos), r]);
+  const outras = obstaculos.flatMap(bolas);
+  return bolas(parte).reduce((t, [p, r]) => t + outras.reduce((u, [q, s]) => {
+    const d = sub(p, q);
+    return u + Math.max(0, r + s - 0.3 - Math.hypot(d.x, d.y, d.z));
+  }, 0), 0);
+}
+
+// gira o braço/perna o mínimo necessário (frente/trás ou lado) para sair de dentro
+function separar(linha, escolhidos, andar = false) {
+  if (!escolhidos.length) return linha;
+  const ossos = modelo()['minecraft:geometry'][0].bones;
+  const pares = escolhidos.flatMap(e => PARES[e]), antes = {};
+  const passos = [0, ...[8, 16, 24, 35, 50, 70].flatMap(g => [g, -g])];
+  return linha.map(q => {
+    const novo = {...q};
+    for (const parte of ['rightArm', 'leftArm', 'rightLeg', 'leftLeg']) {
+      const obstaculos = pares.filter(p => p[0] === parte).map(p => p[1]);
+      if (!q[parte] || !obstaculos.length) continue;
+      // sobe e desce do corpo move tudo junto: não conta na colisão
+      const pose = {...novo, root: undefined};
+      const eixos = andar && parte.endsWith('Leg') ? [0] : [0, 2];
+      const ant = antes[parte] || [0, 0, 0];
+      let melhor = null, menor = Infinity;
+      for (const eixo of eixos) for (const g of passos) {
+        const desvio = [0, 0, 0];
+        desvio[eixo] = g;
+        const r = q[parte].map((v, k) => v + desvio[k]);
+        // o desvio anterior pesa para o membro não ficar pulando de um lado para o outro
+        const custo = 1000 * invasao({...pose, [parte]: r}, parte, obstaculos, ossos) + Math.abs(g) +
+          desvio.reduce((t, v, k) => t + Math.abs(v - ant[k]), 0);
+        if (custo < menor) { menor = custo; melhor = {r, desvio}; }
+      }
+      novo[parte] = melhor.r;
+      antes[parte] = melhor.desvio;
+    }
+    return novo;
+  });
+}
 </script>
 
 <script type="module">
@@ -628,6 +702,12 @@ function contarJuntas() {
   $('abrirJuntas').textContent = `Articulações (${document.querySelectorAll('#juntas :checked').length}/4)`;
 }
 $('juntas').addEventListener('change', contarJuntas);
+$('abrirColisao').onclick = () => $('dColisao').showModal();
+function contarColisao() {
+  $('abrirColisao').textContent = `Não atravessar (${document.querySelectorAll('#colisao :checked').length}/5)`;
+}
+$('colisao').addEventListener('change', contarColisao);
+contarColisao();
 contarJuntas();
 // renderizador e editor
 let linha = [], ops = [], refeitas = [], ini = 0, fim = 0, tempo = 0, antes = 0, tocando = true, giro = 0.5;
@@ -681,6 +761,7 @@ function atualizar() {
     [...document.querySelectorAll('#juntas :checked')].map(c => c.value), $('altura').checked);
   linha = editar(amostrar(anim, fps), ops);
   if ($('loop').checked) linha = fechar(linha, Math.round(fps / 3));
+  linha = separar(linha, [...document.querySelectorAll('#colisao :checked')].map(c => c.value), $('andar').checked);
   $('pos').max = linha.length - 1;
   fim = Math.min(fim, linha.length);
   ini = Math.min(ini, fim - 1);
@@ -730,7 +811,7 @@ $('marcarIni').onclick = () => { ini = +$('pos').value; if (fim <= ini) fim = li
 $('marcarFim').onclick = () => { fim = +$('pos').value + 1; if (ini >= fim) ini = 0; rotulos(); };
 $('tudo').onclick = () => { ini = 0; fim = linha.length; rotulos(); };
 $('tela').onpointermove = e => { if (e.buttons) giro += e.movementX / 100; };
-for (const id of ['partes', 'torcao', 'andar', 'juntas', 'altura', 'loop']) $(id).addEventListener('change', atualizar);
+for (const id of ['partes', 'torcao', 'andar', 'juntas', 'altura', 'loop', 'colisao']) $(id).addEventListener('change', atualizar);
 let ritmo = 1, soTrecho = false, ancora = null;
 $('ritmo').onclick = () => { ritmo = ritmo === 1 ? 0.5 : ritmo === 0.5 ? 0.25 : 1; $('ritmo').textContent = `Prévia ${String(ritmo).replace('.', ',')}×`; };
 $('soTrecho').onclick = () => {
