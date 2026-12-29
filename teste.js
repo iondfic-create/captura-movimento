@@ -2,7 +2,7 @@
 const assert = require('assert'), fs = require('fs');
 const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 const calc = html.match(/<script id="calc">([\s\S]*?)<\/script>/)[1];
-const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar}')();
+const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar, corrigirBracos}')();
 const q = {head: [0, 0, 0], rightArm: {d: {x: 0, y: -1, z: 0}, c: null}};
 const anim = f.animacao([q, q, q], 'x', false, null, true, 15);
 const linha = f.editar(f.amostrar(anim, 15), [{tipo: 'repetir', a: 0, b: 3}]);
@@ -19,4 +19,8 @@ assert.ok(alt['0.07'][1] > alt['0.00'][1]);
 // loop: último quadro chega perto do primeiro, pelo caminho curto
 const volta = f.fechar([0, 90, 180, 350].map(v => ({head: [v, 0, 0]})), 1);
 assert.deepStrictEqual(volta.map(q => q.head[0]), [0, 90, 180, 355]);
+// braço caído com profundidade ruidosa em alguns quadros não pode dobrar os outros
+const caido = z => Array.from({length: 33}, (_, i) => ({x: 0, y: i === 13 || i === 14 ? 0.3 : i === 15 || i === 16 ? 0.55 : 0, z: i >= 13 && i <= 16 ? z : 0}));
+const braco = f.corrigirBracos(Array.from({length: 20}, (_, i) => caido(i < 4 ? 0.3 : 0)));
+assert.ok(Math.abs(braco[10][13].z) < 0.01 && Math.abs(braco[0][13].z) < 0.06);
 console.log('ok');

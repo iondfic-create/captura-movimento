@@ -266,16 +266,19 @@ function orientar(d, c, dobra, ant, torcao = true) {
 // (medido no vídeo inteiro), recalcula a profundidade do cotovelo e do pulso.
 function corrigirBracos(quadros) {
   const validos = quadros.filter(Boolean);
+  // só x e y: o braço de lado para a câmera mostra o tamanho real, e a profundidade é a parte ruidosa
   const tamanho = pares => {
-    const l = validos.flatMap(p => pares.map(([a, b]) => Math.hypot(p[b].x - p[a].x, p[b].y - p[a].y, p[b].z - p[a].z))).sort((a, b) => a - b);
-    return l[Math.floor(l.length * 0.9)];
+    const l = validos.flatMap(p => pares.map(([a, b]) => Math.hypot(p[b].x - p[a].x, p[b].y - p[a].y))).sort((a, b) => a - b);
+    return l[Math.floor(l.length * 0.95)];
   };
   const L1 = tamanho([[11, 13], [12, 14]]), L2 = tamanho([[13, 15], [14, 16]]);
   const esticar = (v, L) => {
     const plano = Math.hypot(v.x, v.y), peso = Math.max(0, Math.min(1, (0.9 - plano / L) / 0.2));
     // braço quase sempre vai para a frente (z negativo)
     const z = (v.z > 0.05 ? 1 : -1) * Math.sqrt(Math.max(0, L * L - plano * plano));
-    return {...v, z: v.z + peso * (z - v.z)};
+    // a profundidade nunca passa do que cabe no tamanho do braço (com folga)
+    const max = Math.sqrt(Math.max(0, L * L - plano * plano)) + 0.15 * L;
+    return {...v, z: Math.max(-max, Math.min(max, v.z + peso * (z - v.z)))};
   };
   return quadros.map(p => {
     if (!p) return p;
