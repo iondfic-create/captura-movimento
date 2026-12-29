@@ -84,7 +84,7 @@ button:disabled{pointer-events:none}
 <p class="dica">Câmera parada, de frente. A parte animada sempre dentro do quadro.</p>
 <fieldset class="linha" id="modo" aria-label="Modo de análise">
 <label data-info="Análise rápida, com 15 quadros por segundo." class="chip"><input type="radio" name="modo" value="lite" checked><span>Leve (rápido)</span></label>
-<label data-info="Mais detalhada, com 20 quadros por segundo. Demora bem mais." class="chip"><input type="radio" name="modo" value="heavy"><span>Pesado (detalhado)</span></label>
+<label data-info="Modelo maior, com 20 quadros por segundo. Demora bem mais e nem sempre fica melhor." class="chip"><input type="radio" name="modo" value="heavy"><span>Pesado (lento)</span></label>
 </fieldset>
 <label class="arq" data-info="Grave um vídeo ou escolha um. A análise começa sozinha."><input id="arq" type="file" accept="video/*"><span>🎥 Gravar ou escolher vídeo</span></label>
 <video id="v" muted playsinline></video>
@@ -352,6 +352,18 @@ function pose(p, img, aspecto = 1) {
   const pernas = [[23, 25, 27], [24, 26, 28]].filter(l => ve(...l)).map(([a, b, c]) => trecho(a, b) + trecho(b, c));
   r.quadril = ve(23, 24) ? {y: (img[23].y + img[24].y) / 2, perna: Math.max(0, ...pernas)} : null;
   return r;
+}
+
+// O detector erra a profundidade do tronco (mais no modo pesado) e inclina o corpo todo.
+// A posição mais comum das pernas vale como "em pé": gira os membros até ela ficar na vertical.
+function aprumar(quadros) {
+  const angulos = quadros.flatMap(q => ['rightLeg', 'leftLeg'].map(o => q && q[o]).filter(Boolean)
+    .map(m => { const v = soma(m.d, m.c || m.d); return Math.atan2(v.z, -v.y); })).sort((a, b) => a - b);
+  if (!angulos.length) return quadros;
+  // shortcut: limite de 30°; quem passa o vídeo quase todo sentado ou inclinado fica só com parte da correção
+  const a = Math.max(-Math.PI / 6, Math.min(Math.PI / 6, angulos[angulos.length >> 1]));
+  const girar = v => v && {x: v.x, y: v.y * Math.cos(a) - v.z * Math.sin(a), z: v.y * Math.sin(a) + v.z * Math.cos(a)};
+  return quadros.map(q => q && {...q, ...Object.fromEntries(MEMBROS.map(([o]) => [o, q[o] && {...q[o], d: girar(q[o].d), c: girar(q[o].c)}]))});
 }
 
 // Tira só o tremor: diferença pequena é suavizada, movimento rápido (soco) fica inteiro
@@ -795,6 +807,7 @@ $('arq').onchange = async () => {
       $('pr').value = i + 1;
     }
     quadros = corrigirBracos(pontos).map((p, i) => p ? pose(p, imagens[i], v.videoWidth / v.videoHeight) : null);
+    quadros = aprumar(quadros);
     const achados = quadros.filter(Boolean).length;
     if (!achados) throw new Error('nenhuma pessoa encontrada');
     $('st').textContent = `Pronto: ${achados}/${total} quadros com pessoa.`;

@@ -2,7 +2,7 @@
 const assert = require('assert'), fs = require('fs');
 const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 const calc = html.match(/<script id="calc">([\s\S]*?)<\/script>/)[1];
-const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar, corrigirBracos}')();
+const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar, corrigirBracos, aprumar}')();
 const q = {head: [0, 0, 0], rightArm: {d: {x: 0, y: -1, z: 0}, c: null}};
 const anim = f.animacao([q, q, q], 'x', false, null, true, 15);
 const linha = f.editar(f.amostrar(anim, 15), [{tipo: 'repetir', a: 0, b: 3}]);
@@ -32,4 +32,8 @@ const op = (tipo, vezes) => f.editar(par, [{tipo, a: 0, b: 2, vezes}]);
 assert.deepStrictEqual(op('espelhar')[0], {leftArm: [10, -20, -30]});
 assert.deepStrictEqual(op('congelar')[1].rightArm, [10, 20, 30]);
 assert.deepStrictEqual(op('forca', 2).map(q => q.rightArm[0]), [0, 40]);
+// tronco torto: pernas paradas voltam para a vertical
+const torta = {d: {x: 0, y: -Math.cos(0.3), z: Math.sin(0.3)}, c: null};
+const reto = f.aprumar([{rightLeg: torta, leftLeg: torta}])[0];
+assert.ok(Math.abs(reto.rightLeg.d.z) < 1e-9 && reto.rightLeg.d.y < -0.999);
 console.log('ok');
