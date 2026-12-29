@@ -75,6 +75,7 @@ button:disabled{pointer-events:none}
 <button type="button" id="abrirJuntas" data-info="Abre a tela para escolher o que dobra: cotovelos, joelhos e tronco.">Articulações</button>
 <label data-info="Braços e pernas giram no próprio eixo. Aparece com cotovelo ou joelho dobrado." class="chip"><input type="checkbox" id="torcao" checked><span>Torção</span></label>
 <label data-info="A animação repete sem parar, sem salto entre o fim e o começo." class="chip"><input type="checkbox" id="loop"><span>Repetir (loop)</span></label>
+<label data-info="O corpo todo vira junto com você. Precisa de ombros e quadril no quadro." class="chip"><input type="checkbox" id="virar" checked><span>Virar o corpo</span></label>
 <label data-info="Os ombros vão para frente e para trás, como num soco." class="chip"><input type="checkbox" id="ombros"><span>Ombros</span></label>
 <button type="button" id="abrirColisao" data-info="Escolhe quais partes não podem entrar uma dentro da outra.">Não atravessar</button>
 <label data-info="O corpo sobe e desce ao pular e agachar. Precisa das pernas no quadro." class="chip"><input type="checkbox" id="altura" checked><span>Pular e agachar</span></label>
@@ -85,7 +86,7 @@ button:disabled{pointer-events:none}
 <h2>3. Vídeo</h2>
 <p class="dica">Câmera parada, de frente. A parte animada sempre dentro do quadro.</p>
 <fieldset class="linha" id="modo" aria-label="Modo de análise">
-<label data-info="Análise rápida, com 15 quadros por segundo." class="chip"><input type="radio" name="modo" value="lite" checked><span>Leve (rápido)</span></label>
+<label data-info="Análise rápida, com 24 quadros por segundo. Melhor para socos." class="chip"><input type="radio" name="modo" value="lite" checked><span>Leve (rápido)</span></label>
 <label data-info="Modelo maior, com 20 quadros por segundo. Demora bem mais e nem sempre fica melhor." class="chip"><input type="radio" name="modo" value="heavy"><span>Pesado (lento)</span></label>
 </fieldset>
 <label class="arq" data-info="Grave um vídeo ou escolha um. A análise começa sozinha."><input id="arq" type="file" accept="video/*"><span>🎥 Gravar ou escolher vídeo</span></label>
@@ -236,7 +237,7 @@ addEventListener('contextmenu', e => { if (e.target.closest('[data-info]')) e.pr
 
 <script id="calc">
 // quadros por segundo de cada modo
-const MODOS = {lite: 15, heavy: 20};
+const MODOS = {lite: 24, heavy: 20};
 const OSSOS = ['head', 'rightArm', 'rightForearm', 'leftArm', 'leftForearm', 'rightLeg', 'rightShin', 'leftLeg', 'leftShin'];
 // osso, junta, ponta, osso filho, ponta do filho
 const MEMBROS = [
@@ -346,7 +347,7 @@ function corrigirBracos(quadros) {
 
 // p = 33 pontos 3D, img = os mesmos na imagem (0..1); ponto fora do quadro vira null
 function pose(p, img, aspecto = 1) {
-  const ve = (...i) => i.every(k => (p[k].visibility ?? 1) > 0.5 &&
+  const ve = (...i) => i.every(k => (p[k].visibility ?? 1) > (k >= 13 && k <= 16 ? 0.2 : 0.5) &&
     img[k].x > -0.02 && img[k].x < 1.02 && img[k].y > -0.02 && img[k].y < 1.02);
   const ombros = ve(11, 12), quadril = ve(23, 24);
   if (!ombros && !quadril) return null;
@@ -357,8 +358,8 @@ function pose(p, img, aspecto = 1) {
   const baixo = unit(sub(bruto, {x: lado.x * k, y: lado.y * k, z: lado.z * k}));
   const frente = {x: baixo.y * lado.z - baixo.z * lado.y, y: baixo.z * lado.x - baixo.x * lado.z, z: baixo.x * lado.y - baixo.y * lado.x};
   const t = p.map(v => ({x: escalar(v, lado), y: escalar(v, baixo), z: -escalar(v, frente)}));
-  const h = sub(t[0], meio(t[7], t[8]));
-  const r = {head: ve(0, 7, 8) ? [Math.atan2(h.y, Math.hypot(h.x, h.z)) * G, Math.atan2(-h.x, -h.z) * G, 0] : null};
+  const h = sub(t[0], meio(t[7], t[8])), orelhas = sub(t[7], t[8]);
+  const r = {head: ve(0, 7, 8) ? [Math.atan2(h.y, Math.hypot(h.x, h.z)) * G, Math.atan2(-h.x, -h.z) * G, Math.atan2(orelhas.y, orelhas.x) * G] : null};
   const dir = (a, b) => unit({x: t[a].x - t[b].x, y: t[a].y - t[b].y, z: t[b].z - t[a].z});
   for (const [osso, a, b, filho, c] of MEMBROS)
     r[osso] = ve(a, b) ? {d: dir(a, b), c: ve(c) ? dir(b, c) : null, filho} : null;
@@ -372,6 +373,8 @@ function pose(p, img, aspecto = 1) {
     r.tronco = [Math.atan2(-cima.z, -cima.y) * G,
       -perto((Math.atan2(linhaOmbro.z, linhaOmbro.x) - Math.atan2(linhaQuadril.z, linhaQuadril.x)) * G, 0),
       Math.atan2(cima.x, -cima.y) * G];
+    const rumo = v => -Math.atan2(v.z, v.x) * G;
+    r.rumo = {ombros: rumo(linhaOmbro), quadril: rumo(linhaQuadril)};
     // referencial em pé, virado para onde o quadril aponta
     const lq = unit({x: linhaQuadril.x, y: 0, z: linhaQuadril.z}), baixoY = {x: 0, y: 1, z: 0};
     const fq = vetorial(baixoY, lq);
@@ -424,7 +427,7 @@ function ligar(serie) {
   return r;
 }
 
-function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy, andar = false, juntas = true, altura = true, ombros = false) {
+function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy, andar = false, juntas = true, altura = true, ombros = false, virar = false) {
   const bones = {};
   // antebraço segue o braço, canela segue a perna
   const marcado = osso => !partes || partes.includes(osso);
@@ -462,17 +465,27 @@ function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy,
     const [serie, inicio] = relativo(q => q.ombro && q.ombro[osso], v => [0, 0, Math.max(-3, Math.min(3, v))]);
     gravar(osso, serie, inicio, 'position');
   }
+  // o corpo todo gira; só quando as pernas também são animadas, para não arrastar pernas paradas
+  if (virar && acima && marcado('rightLeg') && marcado('leftLeg')) {
+    let ant = 0;
+    const [serie, inicio] = relativo(q => q.rumo && q.rumo[dobraTronco ? 'quadril' : 'ombros'],
+      v => [0, ant = perto(v, ant), 0]);
+    gravar('root', serie, inicio);
+  }
   // fora do quadro: repete a última pose boa
   if (marcado('head')) {
     let ant = null, inicio = 0;
     // o nariz fica abaixo das orelhas: a inclinação mais comum vale como "olhando reto"
     const inclinacoes = quadros.filter(q => q && q.head).map(q => q.head[0]).sort((a, b) => a - b);
     const zero = inclinacoes[inclinacoes.length >> 1];
+    const lados = quadros.filter(q => q && q.head).map(q => q.head[2]).sort((a, b) => a - b);
+    const zeroLado = lados[lados.length >> 1];
     const serie = [];
     quadros.forEach((q, i) => {
       if (q && q.head) {
         const r = [...q.head];
         r[0] -= zero;
+        r[2] = Math.max(-60, Math.min(60, perto(r[2] - zeroLado, 0)));
         if (!ant) inicio = i;
         ant = ant ? r.map((v, k) => perto(v, ant[k])) : r;
       }
@@ -545,8 +558,8 @@ function amostrar(anim, fps) {
   const linha = Array.from({length: Math.round(a.animation_length * fps)}, () => ({}));
   for (const [osso, canais] of Object.entries(a.bones))
     for (const [canal, chaves] of Object.entries(canais)) {
-      // deslocamento de um osso fica em "osso.pos"; o do corpo inteiro é o próprio "root"
-      const nome = canal === 'position' && osso !== 'root' ? osso + '.pos' : osso;
+      // deslocamento de um osso fica em "osso.pos"
+      const nome = canal === 'position' ? osso + '.pos' : osso;
       let atual = Object.values(chaves)[0];
       linha.forEach((q, i) => q[nome] = atual = chaves[(i / fps).toFixed(2)] || atual);
     }
@@ -573,7 +586,7 @@ function editar(linha, ops) {
         if (tipo === 'forca') return [osso, q[osso].map((v, k) => media(osso, k) + (v - media(osso, k)) * vezes)];
         const outro = osso.replace(/^(right|left)/, l => l === 'right' ? 'left' : 'right');
         const [x, y, z] = q[osso];
-        return [outro, osso === 'root' || osso.endsWith('.pos') ? [-x, y, z] : [x, -y, -z]];
+        return [outro, osso.endsWith('.pos') ? [-x, y, z] : [x, -y, -z]];
       })));
       linha = [...linha.slice(0, a), ...novo, ...linha.slice(b)];
     }
@@ -605,7 +618,7 @@ function exportar(linha, nome, loop, fps) {
   const bones = {};
   linha.forEach((q, i) => {
     for (const [nome, r] of Object.entries(q)) {
-      const osso = nome.replace('.pos', ''), canal = nome !== osso || nome === 'root' ? 'position' : 'rotation';
+      const osso = nome.replace('.pos', ''), canal = nome !== osso ? 'position' : 'rotation';
       (((bones[osso] ??= {})[canal] ??= {}))[(i / fps).toFixed(2)] = r.map(v => Math.round(v * 10) / 10);
     }
   });
@@ -616,9 +629,7 @@ function exportar(linha, nome, loop, fps) {
 function posar(ponto, osso, pose, ossos) {
   let p = {x: -ponto[0], y: ponto[1], z: ponto[2]};
   for (let o = osso; o; o = ossos.find(q => q.name === o.parent)) {
-    const r = pose[o.name];
-    if (!r) continue;
-    if (o.name === 'root') { p = soma(p, {x: 0, y: r[1], z: 0}); continue; }
+    const r = pose[o.name] || [0, 0, 0];
     const piv = {x: -o.pivot[0], y: o.pivot[1], z: o.pivot[2]};
     let {x, y, z} = sub(p, piv);
     const a = -r[0] / G, b = -r[1] / G, c = r[2] / G;
@@ -700,7 +711,7 @@ function separar(linha, escolhidos, andar = false) {
       const obstaculos = pares.filter(p => p[0] === parte).map(p => p[1]);
       if (!q[parte] || !obstaculos.length) continue;
       // sobe e desce do corpo move tudo junto: não conta na colisão
-      const pose = {...novo, root: undefined};
+      const pose = {...novo, root: undefined, 'root.pos': undefined};
       const eixos = andar && parte.endsWith('Leg') ? [0] : [0, 2];
       const ant = antes[parte] || [0, 0, 0];
       let melhor = null, menor = Infinity;
@@ -818,7 +829,7 @@ function atualizar() {
   if (!quadros.length) return;
   const anim = animacao(quadros, 'x', false, [...document.querySelectorAll('#partes :checked')].map(c => c.value),
     $('torcao').checked, fps, $('andar').checked,
-    [...document.querySelectorAll('#juntas :checked')].map(c => c.value), $('altura').checked, $('ombros').checked);
+    [...document.querySelectorAll('#juntas :checked')].map(c => c.value), $('altura').checked, $('ombros').checked, $('virar').checked);
   linha = editar(amostrar(anim, fps), ops);
   if ($('loop').checked) linha = fechar(linha, Math.round(fps / 3));
   linha = separar(linha, [...document.querySelectorAll('#colisao :checked')].map(c => c.value), $('andar').checked);
@@ -871,7 +882,7 @@ $('marcarIni').onclick = () => { ini = +$('pos').value; if (fim <= ini) fim = li
 $('marcarFim').onclick = () => { fim = +$('pos').value + 1; if (ini >= fim) ini = 0; rotulos(); };
 $('tudo').onclick = () => { ini = 0; fim = linha.length; rotulos(); };
 $('tela').onpointermove = e => { if (e.buttons) giro += e.movementX / 100; };
-for (const id of ['partes', 'torcao', 'andar', 'juntas', 'altura', 'loop', 'colisao', 'ombros']) $(id).addEventListener('change', atualizar);
+for (const id of ['partes', 'torcao', 'andar', 'juntas', 'altura', 'loop', 'colisao', 'ombros', 'virar']) $(id).addEventListener('change', atualizar);
 let ritmo = 1, soTrecho = false, ancora = null;
 $('ritmo').onclick = () => { ritmo = ritmo === 1 ? 0.5 : ritmo === 0.5 ? 0.25 : 1; $('ritmo').textContent = `Prévia ${String(ritmo).replace('.', ',')}×`; };
 $('soTrecho').onclick = () => {

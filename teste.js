@@ -62,4 +62,16 @@ assert.ok(Math.abs(giro.rightLeg[0]) < 3, 'perna fica em pé ' + giro.rightLeg);
 assert.strictEqual(solto.chest[1], 0);
 assert.ok(solto['leftArm.pos'][2] < 0 && solto['rightArm.pos'][2] > 0);
 assert.ok(f.exportar([solto], 'x', false, 15).animations['animation.x'].bones.leftArm.position);
+// cabeça inclina para o lado e o corpo todo vira
+const virado = (rad, orelha) => {
+  const p = pontos(0, 0);
+  for (const v of p) [v.x, v.z] = [v.x * Math.cos(rad), v.x * -Math.sin(rad)];
+  Object.assign(p[7], {x: 0.1 * Math.cos(rad), y: -0.7 + orelha, z: -0.1 * Math.sin(rad)});
+  Object.assign(p[8], {x: -0.1 * Math.cos(rad), y: -0.7 - orelha, z: 0.1 * Math.sin(rad)});
+  Object.assign(p[0], {y: -0.7, z: -0.1});
+  return f.pose(p, img);
+};
+const giros = f.amostrar(f.animacao([virado(0, 0), virado(0, 0), virado(1, 0.05)], 'x', false, null, true, 15, false, ['chest'], false, false, true), 15)[2];
+assert.ok(giros.root[1] > 30, 'corpo vira ' + giros.root);
+assert.ok(giros.head[2] > 10, 'cabeça inclina ' + giros.head);
 console.log('ok');
