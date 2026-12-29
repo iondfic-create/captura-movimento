@@ -70,6 +70,7 @@ button:disabled{pointer-events:none}
 <button type="button" id="abrirJuntas" data-info="Abre a tela para escolher quais cotovelos e joelhos dobram.">Articulações</button>
 <label data-info="Braços e pernas giram no próprio eixo. Aparece com cotovelo ou joelho dobrado." class="chip"><input type="checkbox" id="torcao" checked><span>Torção</span></label>
 <label data-info="A animação repete sem parar." class="chip"><input type="checkbox" id="loop"><span>Repetir (loop)</span></label>
+<label data-info="O corpo sobe e desce ao pular e agachar. Precisa das pernas no quadro." class="chip"><input type="checkbox" id="altura" checked><span>Pular e agachar</span></label>
 </div>
 </section>
 
@@ -289,7 +290,7 @@ function corrigirBracos(quadros) {
 }
 
 // p = 33 pontos 3D, img = os mesmos na imagem (0..1); ponto fora do quadro vira null
-function pose(p, img) {
+function pose(p, img, aspecto = 1) {
   const ve = (...i) => i.every(k => (p[k].visibility ?? 1) > 0.5 &&
     img[k].x > -0.02 && img[k].x < 1.02 && img[k].y > -0.02 && img[k].y < 1.02);
   const ombros = ve(11, 12), quadril = ve(23, 24);
@@ -306,6 +307,10 @@ function pose(p, img) {
   const dir = (a, b) => unit({x: t[a].x - t[b].x, y: t[a].y - t[b].y, z: t[b].z - t[a].z});
   for (const [osso, a, b, filho, c] of MEMBROS)
     r[osso] = ve(a, b) ? {d: dir(a, b), c: ve(c) ? dir(b, c) : null, filho} : null;
+  // altura do quadril na imagem e tamanho da perna (mesma unidade), para pular e agachar
+  const trecho = (a, b) => Math.hypot((img[a].x - img[b].x) * aspecto, img[a].y - img[b].y);
+  const pernas = [[23, 25, 27], [24, 26, 28]].filter(l => ve(...l)).map(([a, b, c]) => trecho(a, b) + trecho(b, c));
+  r.quadril = ve(23, 24) ? {y: (img[23].y + img[24].y) / 2, perna: Math.max(0, ...pernas)} : null;
   return r;
 }
 
@@ -329,15 +334,15 @@ function ligar(serie) {
   return r;
 }
 
-function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy, andar = false, juntas = true) {
+function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy, andar = false, juntas = true, altura = true) {
   const bones = {};
   // antebraço segue o braço, canela segue a perna
   const marcado = osso => !partes || partes.includes(osso);
-  const gravar = (osso, serie, inicio) => {
+  const gravar = (osso, serie, inicio, canal = 'rotation') => {
     if (!serie.length) return;
     const chaves = {};
     suavizar(ligar(serie)).forEach((r, i) => chaves[((inicio + i) / fps).toFixed(2)] = r.map(v => Math.round(v * 10) / 10));
-    bones[osso] = {rotation: chaves};
+    bones[osso] = {[canal]: chaves};
   };
   // fora do quadro: repete a última pose boa
   if (marcado('head')) {
@@ -391,6 +396,27 @@ function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy,
     gravar(osso, pais, inicio);
     gravar(filho, filhos, inicioFilho);
   }
+  // corpo sobe e desce; só com as duas pernas animadas
+  if (altura && marcado('rightLeg') && marcado('leftLeg')) {
+    const vistos = quadros.map(q => q && q.quadril).filter(Boolean);
+    const ordem = l => l.sort((a, b) => a - b);
+    const pernas = ordem(vistos.map(v => v.perna).filter(Boolean));
+    const perna = pernas[Math.floor(pernas.length * 0.9)];
+    // a altura mais comum do quadril vale como "em pé"; a perna do modelo mede 12
+    const chao = ordem(vistos.map(v => v.y))[vistos.length >> 1];
+    if (perna) {
+      const serie = [];
+      let ant = null, inicio = 0;
+      quadros.forEach((q, i) => {
+        if (q && q.quadril) {
+          if (!ant) inicio = i;
+          ant = [0, (chao - q.quadril.y) * 12 / perna, 0];
+        }
+        if (ant) serie.push(ant);
+      });
+      gravar('root', serie, inicio, 'position');
+    }
+  }
   return {format_version: '1.8.0', animations: {['animation.' + nome]: {
     loop, animation_length: quadros.length / fps, bones}}};
 }
@@ -399,7 +425,8 @@ function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy,
 function amostrar(anim, fps) {
   const a = Object.values(anim.animations)[0];
   const linha = Array.from({length: Math.round(a.animation_length * fps)}, () => ({}));
-  for (const [osso, {rotation}] of Object.entries(a.bones)) {
+  for (const [osso, canais] of Object.entries(a.bones)) {
+    const rotation = canais.rotation || canais.position;
     let atual = Object.values(rotation)[0];
     linha.forEach((q, i) => q[osso] = atual = rotation[(i / fps).toFixed(2)] || atual);
   }
@@ -431,7 +458,7 @@ function exportar(linha, nome, loop, fps) {
   const bones = {};
   linha.forEach((q, i) => {
     for (const [osso, r] of Object.entries(q))
-      ((bones[osso] ??= {rotation: {}}).rotation)[(i / fps).toFixed(2)] = r.map(v => Math.round(v * 10) / 10);
+      ((bones[osso] ??= {})[osso === 'root' ? 'position' : 'rotation'] ??= {})[(i / fps).toFixed(2)] = r.map(v => Math.round(v * 10) / 10);
   });
   return {format_version: '1.8.0', animations: {['animation.' + nome]: {loop, animation_length: linha.length / fps, bones}}};
 }
@@ -442,6 +469,7 @@ function posar(ponto, osso, pose, ossos) {
   for (let o = osso; o; o = ossos.find(q => q.name === o.parent)) {
     const r = pose[o.name];
     if (!r) continue;
+    if (o.name === 'root') { p = soma(p, {x: 0, y: r[1], z: 0}); continue; }
     const piv = {x: -o.pivot[0], y: o.pivot[1], z: o.pivot[2]};
     let {x, y, z} = sub(p, piv);
     const a = -r[0] / G, b = -r[1] / G, c = r[2] / G;
@@ -464,7 +492,8 @@ function modelo() {
     down: {uv: [u + d + w, v], uv_size: [w, d]},
   }});
   const bones = [
-    {name: 'body', pivot: [0, 24, 0], cubes: [caixa(-4, 12, 8, 12, 4, 16, 16)]},
+    {name: 'root', pivot: [0, 0, 0], cubes: []},
+    {name: 'body', parent: 'root', pivot: [0, 24, 0], cubes: [caixa(-4, 12, 8, 12, 4, 16, 16)]},
     {name: 'head', parent: 'body', pivot: [0, 24, 0], cubes: [caixa(-4, 24, 8, 8, 8, 0, 0)]},
   ];
   const par = (cima, baixo, pai, px, py, x, y, meioY, uv) => bones.push(
@@ -472,8 +501,8 @@ function modelo() {
     {name: baixo, parent: cima, pivot: [x + 2, meioY, 0], cubes: [caixa(x, y, 4, 6, 4, ...uv, 6)]});
   par('rightArm', 'rightForearm', 'body', -5, 22, -8, 12, 18, [40, 16]);
   par('leftArm', 'leftForearm', 'body', 5, 22, 4, 12, 18, [32, 48]);
-  par('rightLeg', 'rightShin', null, -1.9, 12, -3.9, 0, 6, [0, 16]);
-  par('leftLeg', 'leftShin', null, 1.9, 12, -0.1, 0, 6, [16, 48]);
+  par('rightLeg', 'rightShin', 'root', -1.9, 12, -3.9, 0, 6, [0, 16]);
+  par('leftLeg', 'leftShin', 'root', 1.9, 12, -0.1, 0, 6, [16, 48]);
   return {format_version: '1.12.0', 'minecraft:geometry': [{
     description: {identifier: 'geometry.mocap', texture_width: 64, texture_height: 64}, bones}]};
 }
@@ -569,7 +598,7 @@ function atualizar() {
   if (!quadros.length) return;
   const anim = animacao(quadros, 'x', false, [...document.querySelectorAll('#partes :checked')].map(c => c.value),
     $('torcao').checked, fps, $('andar').checked,
-    [...document.querySelectorAll('#juntas :checked')].map(c => c.value));
+    [...document.querySelectorAll('#juntas :checked')].map(c => c.value), $('altura').checked);
   linha = editar(amostrar(anim, fps), ops);
   $('pos').max = linha.length - 1;
   fim = Math.min(fim, linha.length);
@@ -614,7 +643,7 @@ $('marcarIni').onclick = () => { ini = +$('pos').value; if (fim <= ini) fim = li
 $('marcarFim').onclick = () => { fim = +$('pos').value + 1; if (ini >= fim) ini = 0; rotulos(); };
 $('tudo').onclick = () => { ini = 0; fim = linha.length; rotulos(); };
 $('tela').onpointermove = e => { if (e.buttons) giro += e.movementX / 100; };
-for (const id of ['partes', 'torcao', 'andar', 'juntas']) $(id).addEventListener('change', atualizar);
+for (const id of ['partes', 'torcao', 'andar', 'juntas', 'altura']) $(id).addEventListener('change', atualizar);
 function quadro(agora) {
   if (linha.length) {
     if (tocando) {
@@ -665,7 +694,7 @@ $('arq').onchange = async () => {
       $('pr').max = total;
       $('pr').value = i + 1;
     }
-    quadros = corrigirBracos(pontos).map((p, i) => p ? pose(p, imagens[i]) : null);
+    quadros = corrigirBracos(pontos).map((p, i) => p ? pose(p, imagens[i], v.videoWidth / v.videoHeight) : null);
     const achados = quadros.filter(Boolean).length;
     if (!achados) throw new Error('nenhuma pessoa encontrada');
     $('st').textContent = `Pronto: ${achados}/${total} quadros com pessoa.`;
