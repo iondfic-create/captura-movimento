@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Captura de movimento</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icone.png">
+<link rel="apple-touch-icon" href="icone.png">
+<meta name="theme-color" content="#d32f2f">
+<style>
+:root{color-scheme:light dark;--cor:#d32f2f;--borda:#d32f2f66}
+body{background:light-dark(#fff5f5,#170a0b)}
+body{font:16px system-ui;max-width:480px;margin:auto;padding:12px}
+h1,h2{color:light-dark(#b71c1c,#ff6b6b)}
+h1{font-size:22px;margin:4px 0}
+section{border:1px solid var(--borda);border-radius:14px;padding:12px;margin:12px 0}
+h2{font-size:16px;margin:0 0 8px}
+p{margin:6px 0}
+.dica{font-size:14px;opacity:.75}
+.linha{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;border:0;padding:0}
+.linha>*{flex:1 1 30%}
+.chip{position:relative}
+.chip input{position:absolute;opacity:0;inset:0;margin:0}
+.chip span{display:block;text-align:center;padding:10px 6px;border:1px solid var(--borda);border-radius:10px}
+.chip input:checked+span{background:var(--cor);border-color:var(--cor);color:#fff}
+.chip input:focus-visible+span,button:focus-visible{outline:3px solid var(--cor);outline-offset:2px}
+button,input[type=text],input[type=file]{font:inherit;width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid var(--borda);background:transparent;color:inherit}
+button:disabled{opacity:.4}
+#baixar{background:var(--cor);border-color:var(--cor);color:#fff;font-weight:600;margin:8px 0}
+video{display:block;width:100%;max-height:35vh;margin-top:8px}
+video:not([src]){display:none}
+.chip input:checked+span::before{content:"✓ "}
+button.ativo{border:2px solid var(--cor);font-weight:600}
+.arq{display:block;position:relative}
+.arq input{position:absolute;inset:0;opacity:0;width:100%}
+.arq span{display:block;text-align:center;padding:16px;border:2px dashed var(--cor);border-radius:10px;font-weight:600}
+.arq input:disabled+span{opacity:.4}
+.arq input:focus-visible+span{outline:3px solid var(--cor)}
+canvas{display:block;width:100%;touch-action:none;border-radius:10px;background:#0006}
+input[type=range]{width:100%;padding:0;accent-color:var(--cor)}
+dialog{width:min(92vw,440px);box-sizing:border-box;border:1px solid var(--cor);border-radius:14px;background:light-dark(#fff5f5,#170a0b);color:inherit}
+dialog::backdrop{background:#000a}
+#barra{height:10px;border-radius:5px;background:#8884;position:relative;margin-top:8px}
+#barra i{position:absolute;top:0;bottom:0;background:var(--cor);border-radius:5px}
+progress{width:100%;margin-top:8px;accent-color:var(--cor)}
+[data-info]{-webkit-touch-callout:none;user-select:none}
+span[data-info]{display:block}
+button:disabled{pointer-events:none}
+#info{position:fixed;left:12px;right:12px;bottom:16px;max-width:456px;margin:auto;padding:14px;border-radius:12px;background:#b71c1c;color:#fff;box-shadow:0 4px 16px #0008}
+#info:empty{display:none}
+</style>
+<h1>Captura de movimento</h1>
+<p class="dica">Segure um botão para saber o que ele faz.</p>
+
+<section>
+<h2>1. O que animar</h2>
+<div class="linha">
+<button data-info="Marca cabeça, braços e pernas." type="button" data-p="head rightArm leftArm rightLeg leftLeg">Corpo inteiro</button>
+<button data-info="Marca só cabeça e braços. As pernas ficam paradas." type="button" data-p="head rightArm leftArm">Só tronco</button>
+<button data-info="Marca só as pernas. O resto fica parado." type="button" data-p="rightLeg leftLeg">Só pernas</button>
+</div>
+<div class="linha">
+<button type="button" id="personalizar" data-info="Abre a tela para escolher o que animar.">⚙ Personalizar</button>
+</div>
+</section>
+
+<section>
+<h2>2. Estilo</h2>
+<div class="linha">
+<button type="button" id="abrirJuntas" data-info="Abre a tela para escolher quais cotovelos e joelhos dobram.">Articulações</button>
+<label data-info="Braços e pernas giram no próprio eixo. Aparece com cotovelo ou joelho dobrado." class="chip"><input type="checkbox" id="torcao" checked><span>Torção</span></label>
+<label data-info="A animação repete sem parar." class="chip"><input type="checkbox" id="loop"><span>Repetir (loop)</span></label>
+</div>
+</section>
+
+<section>
+<h2>3. Vídeo</h2>
+<p class="dica">Câmera parada, de frente. A parte animada sempre dentro do quadro.</p>
+<fieldset class="linha" id="modo" aria-label="Modo de análise">
+<label data-info="Análise rápida, com 15 quadros por segundo." class="chip"><input type="radio" name="modo" value="lite" checked><span>Leve (rápido)</span></label>
+<label data-info="Mais detalhada, com 20 quadros por segundo. Demora bem mais." class="chip"><input type="radio" name="modo" value="heavy"><span>Pesado (detalhado)</span></label>
+</fieldset>
+<label class="arq" data-info="Grave um vídeo ou escolha um. A análise começa sozinha."><input id="arq" type="file" accept="video/*"><span>🎥 Gravar ou escolher vídeo</span></label>
+<video id="v" muted playsinline></video>
+<progress id="pr" hidden></progress>
+<p id="st" role="status"></p>
+</section>
+
+<section id="editor" hidden>
+<h2>4. Ver e editar</h2>
+<canvas id="tela" width="640" height="640" aria-label="Boneco animado. Arraste para girar."></canvas>
+<p class="dica">Arraste o boneco para girar.</p>
+<p id="stEditor" role="status"></p>
+<div id="barra" aria-hidden="true"><i></i></div>
+<input id="pos" type="range" min="0" value="0" aria-label="Posição na animação">
+<p>Posição <b id="tPos"></b> · Trecho <b id="tTrecho"></b></p>
+<div class="linha">
+<button type="button" id="voltar" data-info="Volta um quadro.">⏮</button>
+<button type="button" id="tocar" data-info="Toca ou pausa a animação.">⏸ Pausar</button>
+<button type="button" id="avancar" data-info="Avança um quadro.">⏭</button>
+</div>
+<div class="linha">
+<button type="button" id="marcarIni" data-info="O trecho começa na posição atual.">[ Início aqui</button>
+<button type="button" id="marcarFim" data-info="O trecho termina na posição atual.">Fim aqui ]</button>
+<button type="button" id="tudo" data-info="Seleciona a animação inteira.">Tudo</button>
+</div>
+<div class="linha">
+<button type="button" id="cortar" data-info="Apaga o trecho.">✂ Cortar</button>
+<button type="button" id="manter" data-info="Apaga tudo que está fora do trecho.">Manter só</button>
+<button type="button" id="repetir" data-info="Repete o trecho uma vez.">⧉ Duplicar</button>
+<button type="button" id="inverter" data-info="O trecho toca de trás para frente.">⇄ Inverter</button>
+</div>
+<p class="dica">Velocidade do trecho</p>
+<div class="linha">
+<button type="button" data-v="0.25" data-info="Quatro vezes mais lento.">0,25×</button>
+<button type="button" data-v="0.5" data-info="Duas vezes mais lento.">0,5×</button>
+<button type="button" data-v="2" data-info="Duas vezes mais rápido.">2×</button>
+<button type="button" data-v="4" data-info="Quatro vezes mais rápido.">4×</button>
+</div>
+<div class="linha">
+<button type="button" id="desfazer" data-info="Volta a última edição.">↶ Desfazer</button>
+<button type="button" id="refazer" data-info="Refaz a edição desfeita.">↷ Refazer</button>
+</div>
+</section>
+
+<section>
+<h2>5. Baixar</h2>
+<input data-info="Nome da animação e do arquivo baixado." id="nome" type="text" value="captura" aria-label="Nome da animação">
+<span data-info="Salva o arquivo .animation.json. Libera depois da análise."><button id="baixar" disabled>Baixar animação</button></span>
+<span data-info="Salva um modelo de boneco com cotovelos e joelhos para abrir no Blockbench."><button id="modelo">Baixar modelo com cotovelos e joelhos</button></span>
+</section>
+
+<dialog id="dPartes" aria-label="O que animar">
+<h2>O que animar</h2>
+<div class="linha" id="partes">
+<label data-info="Anima a cabeça: olhar para os lados, cima e baixo." class="chip"><input type="checkbox" value="head" checked><span>Cabeça</span></label>
+<label data-info="Anima o seu braço direito e o cotovelo." class="chip"><input type="checkbox" value="rightArm" checked><span>Braço dir.</span></label>
+<label data-info="Anima o seu braço esquerdo e o cotovelo." class="chip"><input type="checkbox" value="leftArm" checked><span>Braço esq.</span></label>
+<label data-info="Anima a sua perna direita e o joelho." class="chip"><input type="checkbox" value="rightLeg" checked><span>Perna dir.</span></label>
+<label data-info="Anima a sua perna esquerda e o joelho." class="chip"><input type="checkbox" value="leftLeg" checked><span>Perna esq.</span></label>
+</div>
+<div class="linha">
+<label class="chip" data-info="Pernas só para frente e para trás, como no Minecraft."><input type="checkbox" id="andar"><span>Andar Minecraft</span></label>
+</div>
+<form method="dialog"><button>Pronto</button></form>
+</dialog>
+
+<dialog id="dJuntas" aria-label="Articulações">
+<h2>O que dobra</h2>
+<div class="linha" id="juntas">
+<label class="chip" data-info="Dobra o cotovelo direito."><input type="checkbox" value="rightArm" checked><span>Cotovelo dir.</span></label>
+<label class="chip" data-info="Dobra o cotovelo esquerdo."><input type="checkbox" value="leftArm" checked><span>Cotovelo esq.</span></label>
+<label class="chip" data-info="Dobra o joelho direito."><input type="checkbox" value="rightLeg" checked><span>Joelho dir.</span></label>
+<label class="chip" data-info="Dobra o joelho esquerdo."><input type="checkbox" value="leftLeg" checked><span>Joelho esq.</span></label>
+</div>
+<form method="dialog"><button>Pronto</button></form>
+</dialog>
+
+<div id="info" role="status"></div>
+
+<script>
+// segurar mostra a explicação, sem acionar o botão
+let espera, some, segurou = false;
+const soltar = () => clearTimeout(espera);
+addEventListener('pointerdown', e => {
+  segurou = false;
+  const alvo = e.target.closest('[data-info]');
+  soltar();
+  if (alvo) espera = setTimeout(() => {
+    segurou = true;
+    (alvo.closest('dialog') || document.body).append(info);
+    info.textContent = alvo.dataset.info;
+    clearTimeout(some);
+    some = setTimeout(() => info.textContent = '', 4000);
+  }, 500);
+});
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, soltar);
+addEventListener('click', e => {
+  if (segurou) { e.preventDefault(); e.stopPropagation(); segurou = false; }
+}, true);
+addEventListener('contextmenu', e => { if (e.target.closest('[data-info]')) e.preventDefault(); });
+</script>
+
+<script id="calc">
+// quadros por segundo de cada modo
+const MODOS = {lite: 15, heavy: 20};
+const OSSOS = ['head', 'rightArm', 'rightForearm', 'leftArm', 'leftForearm', 'rightLeg', 'rightShin', 'leftLeg', 'leftShin'];
+// osso, junta, ponta, osso filho, ponta do filho
+const MEMBROS = [
+  ['rightArm', 12, 14, 'rightForearm', 16], ['leftArm', 11, 13, 'leftForearm', 15],
+  ['rightLeg', 24, 26, 'rightShin', 28], ['leftLeg', 23, 25, 'leftShin', 27],
+];
+const G = 180 / Math.PI;
+const sub = (a, b) => ({x: a.x - b.x, y: a.y - b.y, z: a.z - b.z});
+const meio = (a, b) => ({x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2});
+const escalar = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+const unit = a => { const n = Math.hypot(a.x, a.y, a.z) || 1; return {x: a.x / n, y: a.y / n, z: a.z / n}; };
+
+const vezes = (a, n) => ({x: a.x * n, y: a.y * n, z: a.z * n});
+const soma = (a, b) => ({x: a.x + b.x, y: a.y + b.y, z: a.z + b.z});
+const vetorial = (a, b) => ({x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x});
+const semEixo = (v, eixo) => sub(v, vezes(eixo, escalar(v, eixo)));
+const perto = (v, ref) => v + 360 * Math.round((ref - v) / 360);
+
+// Só x e z (sem torção), pegando a solução mais próxima da anterior
+function semTorcao(d, p = [0, 0, 0]) {
+  const x = Math.asin(Math.max(-1, Math.min(1, -d.z))) * G;
+  // membro apontado para a frente: z fica indefinido, mantém o anterior
+  const z = Math.hypot(d.x, d.y) > 0.25 ? Math.atan2(d.x, -d.y) * G : p[2];
+  const [a, b] = [[x, 0, z], [180 - x, 0, z + 180]].map(r => r.map((v, k) => perto(v, p[k])));
+  const dist = r => Math.abs(r[0] - p[0]) + Math.abs(r[2] - p[2]);
+  return dist(a) <= dist(b) ? a : b;
+}
+
+// direção vista no referencial de um pai girado por [x, 0, z]
+function noPai(v, [x, , z]) {
+  const a = x / G, b = z / G;
+  const vx = v.x * Math.cos(b) + v.y * Math.sin(b), vy = v.y * Math.cos(b) - v.x * Math.sin(b);
+  return {x: vx, y: vy * Math.cos(a) + v.z * Math.sin(a), z: v.z * Math.cos(a) - vy * Math.sin(a)};
+}
+
+// converte para os sinais do Minecraft
+const mc = ([x, y, z]) => [-x, -y, z];
+
+// Orientação de um braço/perna. d = direção dele, c = direção do antebraço/canela (ou null),
+// dobra = +1 cotovelo, -1 joelho. ant = {f, ang} do quadro anterior, atualizado aqui.
+// Eixos: x = direita da pessoa, y = cima, z = costas.
+function orientar(d, c, dobra, ant, torcao = true) {
+  if (!torcao) {
+    ant.ang = semTorcao(d, ant.ang);
+    if (c) ant.filho = semTorcao(noPai(c, ant.ang), ant.filho);
+    return {pai: mc(ant.ang), filho: c && mc(ant.filho)};
+  }
+  let f = semEixo(ant.f || {x: 0, y: 0, z: -1}, d);
+  if (Math.hypot(f.x, f.y, f.z) < 0.1) f = semEixo({x: 0, y: 1, z: 0}, d);
+  f = unit(f);
+  if (c) {
+    // a torção só aparece com o cotovelo/joelho dobrado
+    const e = semEixo(c, d), n = Math.hypot(e.x, e.y, e.z), w = Math.max(0, Math.min(1, (n - 0.2) / 0.2));
+    if (w) f = unit(soma(vezes(f, 1 - w), vezes(e, dobra * w / n)));
+  }
+  ant.f = f;
+  const Y = vezes(d, -1), Z = vezes(f, -1), X = vetorial(Y, Z);
+
+  // ângulos de Euler (ordem ZYX, a do Minecraft)
+  const p = ant.ang || [0, 0, 0];
+  const beta = Math.asin(Math.max(-1, Math.min(1, -X.z))) * G;
+  let alfa = Math.atan2(Y.z, Z.z) * G, gama = Math.atan2(X.y, X.x) * G;
+  if (Math.abs(X.z) > 0.999999) {
+    const s = -Math.sign(X.z);
+    gama = p[2];
+    alfa = s * gama + Math.atan2(s * Y.x, Y.y) * G;
+  }
+  // entre as duas soluções, a mais próxima da anterior: permite voltas completas
+  const [a, b] = [[alfa, beta, gama], [alfa + 180, 180 - beta, gama + 180]].map(r => r.map((v, k) => perto(v, p[k])));
+  const dist = r => r.reduce((t, v, k) => t + Math.abs(v - p[k]), 0);
+  ant.ang = dist(a) <= dist(b) ? a : b;
+
+  // dobra do antebraço/canela, medida já no referencial do pai
+  const filho = c && [-Math.atan2(-escalar(c, Z), -escalar(c, Y)) * G, 0, 0];
+  return {pai: [-ant.ang[0], -ant.ang[1], ant.ang[2]], filho};
+}
+
+// Braço apontado para a câmera aparece "curto" na imagem. Sabendo o tamanho real do braço
+// (medido no vídeo inteiro), recalcula a profundidade do cotovelo e do pulso.
+function corrigirBracos(quadros) {
+  const validos = quadros.filter(Boolean);
+  const tamanho = pares => {
+    const l = validos.flatMap(p => pares.map(([a, b]) => Math.hypot(p[b].x - p[a].x, p[b].y - p[a].y, p[b].z - p[a].z))).sort((a, b) => a - b);
+    return l[Math.floor(l.length * 0.9)];
+  };
+  const L1 = tamanho([[11, 13], [12, 14]]), L2 = tamanho([[13, 15], [14, 16]]);
+  const esticar = (v, L) => {
+    const plano = Math.hypot(v.x, v.y), peso = Math.max(0, Math.min(1, (0.9 - plano / L) / 0.2));
+    // braço quase sempre vai para a frente (z negativo)
+    const z = (v.z > 0.05 ? 1 : -1) * Math.sqrt(Math.max(0, L * L - plano * plano));
+    return {...v, z: v.z + peso * (z - v.z)};
+  };
+  return quadros.map(p => {
+    if (!p) return p;
+    const q = [...p];
+    for (const [o, c, m] of [[11, 13, 15], [12, 14, 16]]) {
+      const braco = esticar(sub(p[c], p[o]), L1), antebraco = esticar(sub(p[m], p[c]), L2);
+      q[c] = {...p[c], ...soma(p[o], braco)};
+      q[m] = {...p[m], ...soma(q[c], antebraco)};
+    }
+    return q;
+  });
+}
+
+// p = 33 pontos 3D, img = os mesmos na imagem (0..1); ponto fora do quadro vira null
+function pose(p, img) {
+  const ve = (...i) => i.every(k => (p[k].visibility ?? 1) > 0.5 &&
+    img[k].x > -0.02 && img[k].x < 1.02 && img[k].y > -0.02 && img[k].y < 1.02);
+  const ombros = ve(11, 12), quadril = ve(23, 24);
+  if (!ombros && !quadril) return null;
+  // eixos do tronco: compensa câmera inclinada ou pessoa de lado
+  const lado = unit(ombros ? sub(p[11], p[12]) : sub(p[23], p[24]));
+  const bruto = ombros && quadril ? sub(meio(p[23], p[24]), meio(p[11], p[12])) : {x: 0, y: 1, z: 0};
+  const k = escalar(bruto, lado);
+  const baixo = unit(sub(bruto, {x: lado.x * k, y: lado.y * k, z: lado.z * k}));
+  const frente = {x: baixo.y * lado.z - baixo.z * lado.y, y: baixo.z * lado.x - baixo.x * lado.z, z: baixo.x * lado.y - baixo.y * lado.x};
+  const t = p.map(v => ({x: escalar(v, lado), y: escalar(v, baixo), z: -escalar(v, frente)}));
+  const h = sub(t[0], meio(t[7], t[8]));
+  const r = {head: ve(0, 7, 8) ? [Math.atan2(h.y, Math.hypot(h.x, h.z)) * G, Math.atan2(-h.x, -h.z) * G, 0] : null};
+  const dir = (a, b) => unit({x: t[a].x - t[b].x, y: t[a].y - t[b].y, z: t[b].z - t[a].z});
+  for (const [osso, a, b, filho, c] of MEMBROS)
+    r[osso] = ve(a, b) ? {d: dir(a, b), c: ve(c) ? dir(b, c) : null, filho} : null;
+  return r;
+}
+
+// Tira só o tremor: diferença pequena é suavizada, movimento rápido (soco) fica inteiro
+function suavizar(serie) {
+  return serie.map((r, i) => r.map((v, k) => {
+    const media = (serie[Math.max(i - 1, 0)][k] + v + serie[Math.min(i + 1, serie.length - 1)][k]) / 3;
+    return v + (media - v) * Math.max(0, 1 - Math.abs(media - v) / 20);
+  }));
+}
+
+function animacao(quadros, nome, loop, partes, torcao = true, fps = MODOS.heavy, andar = false, juntas = true) {
+  const bones = {};
+  // antebraço segue o braço, canela segue a perna
+  const marcado = osso => !partes || partes.includes(osso);
+  const gravar = (osso, serie, inicio) => {
+    if (!serie.length) return;
+    const chaves = {};
+    suavizar(serie).forEach((r, i) => chaves[((inicio + i) / fps).toFixed(2)] = r.map(v => Math.round(v * 10) / 10));
+    bones[osso] = {rotation: chaves};
+  };
+  // fora do quadro: repete a última pose boa
+  if (marcado('head')) {
+    let ant = null, inicio = 0;
+    // o nariz fica abaixo das orelhas: a inclinação mais comum vale como "olhando reto"
+    const inclinacoes = quadros.filter(q => q && q.head).map(q => q.head[0]).sort((a, b) => a - b);
+    const zero = inclinacoes[inclinacoes.length >> 1];
+    const serie = [];
+    quadros.forEach((q, i) => {
+      if (q && q.head) {
+        const r = [...q.head];
+        r[0] -= zero;
+        if (!ant) inicio = i;
+        ant = ant ? r.map((v, k) => perto(v, ant[k])) : r;
+      }
+      if (ant) serie.push(ant);
+    });
+    gravar('head', serie, inicio);
+  }
+  for (const [osso, , , filho] of MEMBROS.filter(m => marcado(m[0]))) {
+    const dobrar = Array.isArray(juntas) ? juntas.includes(osso) : juntas;
+    const estado = {}, pais = [], filhos = [];
+    let pai = null, dobra = null, inicio = 0, inicioFilho = 0;
+    quadros.forEach((q, i) => {
+      const m = q && q[osso];
+      if (m && andar && osso.endsWith('Leg')) {
+        // Minecraft: a perna só vai para frente e para trás; sem joelho, vale do quadril ao tornozelo
+        const frente = v => Math.atan2(-v.z, -v.y) * G;
+        const coxa = frente(dobrar && m.c ? m.d : soma(m.d, m.c || m.d));
+        if (!pai) inicio = i;
+        pai = [-coxa, 0, 0];
+        if (dobrar && m.c) {
+          if (!dobra) inicioFilho = i;
+          // joelho só dobra para trás
+          dobra = [Math.max(0, perto(coxa - frente(m.c), 0)), 0, 0];
+        }
+      } else if (m) {
+        // sem articulação, o membro reto aponta do começo até a ponta
+        const d = dobrar ? m.d : unit(soma(m.d, m.c || m.d));
+        const r = orientar(d, dobrar ? m.c : null, osso.endsWith('Leg') ? -1 : 1, estado, torcao);
+        if (!pai) inicio = i;
+        pai = r.pai;
+        if (r.filho) {
+          if (!dobra) inicioFilho = i; else r.filho = r.filho.map((v, k) => perto(v, dobra[k]));
+          dobra = r.filho;
+        }
+      }
+      if (pai) pais.push(pai);
+      if (dobra) filhos.push(dobra);
+    });
+    gravar(osso, pais, inicio);
+    gravar(filho, filhos, inicioFilho);
+  }
+  return {format_version: '1.8.0', animations: {['animation.' + nome]: {
+    loop, animation_length: quadros.length / fps, bones}}};
+}
+
+// pose de cada quadro da animação: [{osso: [x, y, z]}]
+function amostrar(anim, fps) {
+  const a = Object.values(anim.animations)[0];
+  const linha = Array.from({length: Math.round(a.animation_length * fps)}, () => ({}));
+  for (const [osso, {rotation}] of Object.entries(a.bones)) {
+    let atual = Object.values(rotation)[0];
+    linha.forEach((q, i) => q[osso] = atual = rotation[(i / fps).toFixed(2)] || atual);
+  }
+  return linha;
+}
+
+// ops = [{tipo: 'cortar' | 'manter' | 'velocidade', a, b, vezes}], trecho [a, b)
+function editar(linha, ops) {
+  for (const {tipo, a, b, vezes} of ops) {
+    const trecho = linha.slice(a, b);
+    if (tipo === 'manter') linha = trecho;
+    else if (tipo === 'inverter') linha = [...linha.slice(0, a), ...trecho.reverse(), ...linha.slice(b)];
+    else if (tipo === 'repetir') linha = [...linha.slice(0, b), ...trecho, ...linha.slice(b)];
+    else if (tipo === 'cortar') linha = [...linha.slice(0, a), ...linha.slice(b)];
+    else {
+      const n = Math.max(1, Math.round(trecho.length / vezes));
+      const novo = Array.from({length: n}, (_, j) => {
+        const t = j * trecho.length / n, i = Math.floor(t), prox = trecho[Math.min(i + 1, trecho.length - 1)];
+        return Object.fromEntries(Object.entries(trecho[i]).map(([osso, r]) =>
+          [osso, r.map((v, k) => v + (prox[osso][k] - v) * (t - i))]));
+      });
+      linha = [...linha.slice(0, a), ...novo, ...linha.slice(b)];
+    }
+  }
+  return linha;
+}
+
+function exportar(linha, nome, loop, fps) {
+  const bones = {};
+  linha.forEach((q, i) => {
+    for (const [osso, r] of Object.entries(q))
+      ((bones[osso] ??= {rotation: {}}).rotation)[(i / fps).toFixed(2)] = r.map(v => Math.round(v * 10) / 10);
+  });
+  return {format_version: '1.8.0', animations: {['animation.' + nome]: {loop, animation_length: linha.length / fps, bones}}};
+}
+
+// ponto do modelo -> posição na pose (x para a direita da pessoa, y para cima, z para as costas)
+function posar(ponto, osso, pose, ossos) {
+  let p = {x: -ponto[0], y: ponto[1], z: ponto[2]};
+  for (let o = osso; o; o = ossos.find(q => q.name === o.parent)) {
+    const r = pose[o.name];
+    if (!r) continue;
+    const piv = {x: -o.pivot[0], y: o.pivot[1], z: o.pivot[2]};
+    let {x, y, z} = sub(p, piv);
+    const a = -r[0] / G, b = -r[1] / G, c = r[2] / G;
+    [y, z] = [y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)];
+    [x, z] = [x * Math.cos(b) + z * Math.sin(b), z * Math.cos(b) - x * Math.sin(b)];
+    [x, y] = [x * Math.cos(c) - y * Math.sin(c), x * Math.sin(c) + y * Math.cos(c)];
+    p = soma({x, y, z}, piv);
+  }
+  return p;
+}
+
+// modelo do jogador com braços e pernas partidos, usando o layout de skin 64x64
+function modelo() {
+  const caixa = (x, y, w, h, d, u, v, corte = 0) => ({origin: [x, y, -d / 2], size: [w, h, d], uv: {
+    north: {uv: [u + d, v + d + corte], uv_size: [w, h]},
+    south: {uv: [u + 2 * d + w, v + d + corte], uv_size: [w, h]},
+    east: {uv: [u, v + d + corte], uv_size: [d, h]},
+    west: {uv: [u + d + w, v + d + corte], uv_size: [d, h]},
+    up: {uv: [u + d, v], uv_size: [w, d]},
+    down: {uv: [u + d + w, v], uv_size: [w, d]},
+  }});
+  const bones = [
+    {name: 'body', pivot: [0, 24, 0], cubes: [caixa(-4, 12, 8, 12, 4, 16, 16)]},
+    {name: 'head', parent: 'body', pivot: [0, 24, 0], cubes: [caixa(-4, 24, 8, 8, 8, 0, 0)]},
+  ];
+  const par = (cima, baixo, pai, px, py, x, y, meioY, uv) => bones.push(
+    {name: cima, ...(pai && {parent: pai}), pivot: [px, py, 0], cubes: [caixa(x, y + 6, 4, 6, 4, ...uv)]},
+    {name: baixo, parent: cima, pivot: [x + 2, meioY, 0], cubes: [caixa(x, y, 4, 6, 4, ...uv, 6)]});
+  par('rightArm', 'rightForearm', 'body', -5, 22, -8, 12, 18, [40, 16]);
+  par('leftArm', 'leftForearm', 'body', 5, 22, 4, 12, 18, [32, 48]);
+  par('rightLeg', 'rightShin', null, -1.9, 12, -3.9, 0, 6, [0, 16]);
+  par('leftLeg', 'leftShin', null, 1.9, 12, -0.1, 0, 6, [16, 48]);
+  return {format_version: '1.12.0', 'minecraft:geometry': [{
+    description: {identifier: 'geometry.mocap', texture_width: 64, texture_height: 64}, bones}]};
+}
+</script>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+let detector, modeloAtual, quadros = [], fps, relogio = 0;
+
+async function carregar(tipo) {
+  if (modeloAtual === tipo) return;
+  const {FilesetResolver, PoseLandmarker} = await import(CDN + '/vision_bundle.mjs');
+  const arquivos = await FilesetResolver.forVisionTasks(CDN + '/wasm');
+  const criar = delegate => PoseLandmarker.createFromOptions(arquivos, {runningMode: 'VIDEO', baseOptions: {delegate,
+    modelAssetPath: `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${tipo}/float16/1/pose_landmarker_${tipo}.task`}});
+  // GPU é bem mais rápida; alguns celulares só aceitam CPU
+  const novo = await criar('GPU').catch(() => criar('CPU'));
+  detector?.close();
+  detector = novo;
+  modeloAtual = tipo;
+}
+const esperar = (el, ev) => new Promise((ok, erro) => {
+  el.addEventListener(ev, ok, {once: true});
+  el.addEventListener('error', () => erro(new Error('vídeo não abriu')), {once: true});
+});
+
+$('modo').onchange = () => { $('st').textContent = 'Escolha o vídeo de novo para usar este modo.'; };
+const atalhos = document.querySelectorAll('[data-p]');
+const caixas = document.querySelectorAll('#partes input');
+function marcarAtalho() {
+  const atual = [...caixas].filter(c => c.checked).map(c => c.value).join(' ');
+  for (const b of atalhos) {
+    b.classList.toggle('ativo', b.dataset.p === atual);
+    b.setAttribute('aria-pressed', b.dataset.p === atual);
+  }
+}
+for (const b of atalhos) b.onclick = () => { caixas.forEach(c => c.checked = b.dataset.p.split(' ').includes(c.value)); marcarAtalho(); atualizar(); };
+$('partes').onchange = marcarAtalho;
+marcarAtalho();
+$('personalizar').onclick = () => $('dPartes').showModal();
+$('abrirJuntas').onclick = () => $('dJuntas').showModal();
+function contarJuntas() {
+  $('abrirJuntas').textContent = `Articulações (${document.querySelectorAll('#juntas :checked').length}/4)`;
+}
+$('juntas').addEventListener('change', contarJuntas);
+contarJuntas();
+// renderizador e editor
+let linha = [], ops = [], refeitas = [], ini = 0, fim = 0, tempo = 0, antes = 0, tocando = true, giro = 0.5;
+const ossos = modelo()['minecraft:geometry'][0].bones;
+const CORES = {body: [190, 50, 50], head: [210, 160, 120], Arm: [225, 180, 140], Leg: [80, 90, 130], Forearm: [240, 200, 160], Shin: [60, 65, 100]};
+const FACES = [[0, 1, 3, 2, .8], [4, 5, 7, 6, .65], [0, 1, 5, 4, .55], [2, 3, 7, 6, 1.1], [0, 2, 6, 4, 1], [1, 3, 7, 5, .7]];
+
+function desenhar() {
+  const tela = $('tela'), ctx = tela.getContext('2d'), pose = linha[Math.floor(tempo * fps)] || {};
+  const faces = [];
+  for (const o of ossos) for (const c of o.cubes) {
+    const cantos = Array.from({length: 8}, (_, i) => {
+      const p = posar(c.origin.map((v, k) => v + ((i >> k) & 1) * c.size[k]), o, pose, ossos);
+      // câmera de frente, girada pelo arraste
+      const x = p.x * Math.cos(giro) + p.z * Math.sin(giro), z = p.z * Math.cos(giro) - p.x * Math.sin(giro);
+      return {x: 320 - x * 14, y: 560 - p.y * 14 - z * 2, z};
+    });
+    const cor = CORES[o.name] || CORES[o.name.match(/Forearm|Arm|Shin|Leg/)[0]];
+    FACES.forEach(([i, j, k, l, luz], f) => {
+      const q = [cantos[i], cantos[j], cantos[k], cantos[l]];
+      // face 0 é a da frente: na cabeça vira o rosto
+      const tom = o.name === 'head' && f === 0 ? .55 : luz;
+      faces.push({q, z: q.reduce((t, p) => t + p.z, 0), cor: `rgb(${cor.map(v => v * tom | 0)})`});
+    });
+  }
+  ctx.clearRect(0, 0, 640, 640);
+  for (const {q, cor} of faces.sort((a, b) => b.z - a.z)) {
+    ctx.beginPath();
+    q.forEach(p => ctx.lineTo(p.x, p.y));
+    ctx.fillStyle = cor;
+    ctx.fill();
+  }
+}
+
+const seg = i => (i / fps).toFixed(1) + 's';
+function rotulos() {
+  $('tPos').textContent = seg(+$('pos').value);
+  $('tTrecho').textContent = `${seg(ini)} a ${seg(fim)}`;
+  const i = $('barra').firstElementChild.style;
+  i.left = 100 * ini / linha.length + '%';
+  i.width = 100 * (fim - ini) / linha.length + '%';
+  $('desfazer').disabled = !ops.length;
+  $('refazer').disabled = !refeitas.length;
+}
+// refaz a animação com as opções atuais e reaplica as edições
+function atualizar() {
+  if (!quadros.length) return;
+  const anim = animacao(quadros, 'x', false, [...document.querySelectorAll('#partes :checked')].map(c => c.value),
+    $('torcao').checked, fps, $('andar').checked,
+    [...document.querySelectorAll('#juntas :checked')].map(c => c.value));
+  linha = editar(amostrar(anim, fps), ops);
+  $('pos').max = linha.length - 1;
+  fim = Math.min(fim, linha.length);
+  ini = Math.min(ini, fim - 1);
+  rotulos();
+}
+// depois de mexer nas edições: seleciona tudo e volta ao começo
+function recomecar(aviso) {
+  atualizar();
+  ini = 0;
+  fim = linha.length;
+  tempo = 0;
+  $('pos').value = 0;
+  rotulos();
+  $('st').textContent = `${aviso} Duração: ${seg(linha.length)}.`;
+  $('stEditor').textContent = $('st').textContent;
+}
+function aplicar(tipo, vezes) {
+  const op = {tipo, a: ini, b: fim, vezes};
+  if (editar(linha, [op]).length < 2) return $('stEditor').textContent = 'Essa edição apagaria a animação inteira.';
+  ops.push(op);
+  refeitas = [];
+  recomecar('Editado.');
+}
+for (const id of ['cortar', 'manter', 'repetir', 'inverter']) $(id).onclick = () => aplicar(id);
+for (const b of document.querySelectorAll('[data-v]')) b.onclick = () => aplicar('velocidade', +b.dataset.v);
+$('desfazer').onclick = () => { if (ops.length) { refeitas.push(ops.pop()); recomecar('Desfeito.'); } };
+$('refazer').onclick = () => { if (refeitas.length) { ops.push(refeitas.pop()); recomecar('Refeito.'); } };
+const tocar = sim => { tocando = sim; $('tocar').textContent = sim ? '⏸ Pausar' : '▶ Tocar'; };
+$('tocar').onclick = () => tocar(!tocando);
+function irPara(i) {
+  tocar(false);
+  i = Math.max(0, Math.min(i, linha.length - 1));
+  tempo = i / fps + 1e-6;
+  $('pos').value = i;
+  rotulos();
+}
+$('pos').oninput = () => irPara(+$('pos').value);
+$('voltar').onclick = () => irPara(+$('pos').value - 1);
+$('avancar').onclick = () => irPara(+$('pos').value + 1);
+$('marcarIni').onclick = () => { ini = +$('pos').value; if (fim <= ini) fim = linha.length; rotulos(); };
+$('marcarFim').onclick = () => { fim = +$('pos').value + 1; if (ini >= fim) ini = 0; rotulos(); };
+$('tudo').onclick = () => { ini = 0; fim = linha.length; rotulos(); };
+$('tela').onpointermove = e => { if (e.buttons) giro += e.movementX / 100; };
+for (const id of ['partes', 'torcao', 'andar', 'juntas']) $(id).addEventListener('change', atualizar);
+function quadro(agora) {
+  if (linha.length) {
+    if (tocando) {
+      tempo = (tempo + Math.min(agora - antes, 100) / 1000) % (linha.length / fps);
+      $('pos').value = Math.floor(tempo * fps);
+      $('tPos').textContent = seg(+$('pos').value);
+    }
+    desenhar();
+  }
+  antes = agora;
+  requestAnimationFrame(quadro);
+}
+requestAnimationFrame(quadro);
+
+$('arq').onchange = async () => {
+  const f = $('arq').files[0];
+  if (!f) return;
+  const v = $('v');
+  $('arq').disabled = true;
+  $('baixar').disabled = true;
+  $('editor').hidden = true;
+  linha = [];
+  ops = [];
+  refeitas = [];
+  try {
+    $('st').textContent = 'Carregando detector (precisa de internet)...';
+    const tipo = document.querySelector('[name=modo]:checked').value;
+    await carregar(tipo);
+    fps = MODOS[tipo];
+    URL.revokeObjectURL(v.src);
+    const pronto = esperar(v, 'loadeddata');
+    v.src = URL.createObjectURL(f);
+    v.load();
+    await pronto;
+    if (!isFinite(v.duration)) throw new Error('vídeo sem duração; grave pela câmera do celular');
+    const total = Math.floor(v.duration * fps);
+    quadros = [];
+    const pontos = [], imagens = [];
+    for (let i = 0; i < total; i++) {
+      const foi = esperar(v, 'seeked');
+      v.currentTime = (i + 0.5) / fps;
+      await foi;
+      const r = detector.detectForVideo(v, relogio += 50);
+      pontos.push(r.worldLandmarks[0]);
+      imagens.push(r.landmarks[0]);
+      $('st').textContent = `Analisando ${i + 1}/${total}`;
+      $('pr').hidden = false;
+      $('pr').max = total;
+      $('pr').value = i + 1;
+    }
+    quadros = corrigirBracos(pontos).map((p, i) => p ? pose(p, imagens[i]) : null);
+    const achados = quadros.filter(Boolean).length;
+    if (!achados) throw new Error('nenhuma pessoa encontrada');
+    $('st').textContent = `Pronto: ${achados}/${total} quadros com pessoa.`;
+    atualizar();
+    ini = 0;
+    fim = linha.length;
+    tempo = 0;
+    $('pos').value = 0;
+    rotulos();
+    $('stEditor').textContent = '';
+    tocar(true);
+    $('editor').hidden = false;
+    $('baixar').disabled = false;
+  } catch (e) {
+    $('st').textContent = 'Erro: ' + e.message;
+  }
+  $('pr').hidden = true;
+  $('arq').disabled = false;
+  $('arq').value = '';
+};
+
+function salvar(dados, arquivo) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 1)], {type: 'application/json'}));
+  a.download = arquivo;
+  a.click();
+}
+const nomeLimpo = () => $('nome').value.trim().toLowerCase().replace(/[^a-z0-9_.]+/g, '_') || 'captura';
+$('baixar').onclick = () => salvar(exportar(linha, nomeLimpo(), $('loop').checked, fps), nomeLimpo() + '.animation.json');
+$('modelo').onclick = () => salvar(modelo(), 'mocap.geo.json');
+</script>
+</html>
