@@ -90,6 +90,10 @@ button:disabled{pointer-events:none}
 <label data-info="Modelo maior, com 20 quadros por segundo. Demora bem mais e nem sempre fica melhor." class="chip"><input type="radio" name="modo" value="heavy"><span>Pesado (lento)</span></label>
 </fieldset>
 <label class="arq" data-info="Grave um vídeo ou escolha um. A análise começa sozinha."><input id="arq" type="file" accept="video/*"><span>🎥 Gravar ou escolher vídeo</span></label>
+<div class="linha">
+<label class="chip" data-info="Envie de 2 a 4 vídeos do mesmo movimento, de lados diferentes."><input type="checkbox" id="multi"><span>Vários ângulos</span></label>
+</div>
+<p class="dica" id="dicaMulti" hidden>Escolha de 2 a 4 vídeos de uma vez. O melhor é gravar ao mesmo tempo, com celulares parados: um de frente e outro de lado, corpo inteiro.</p>
 <video id="v" muted playsinline></video>
 <progress id="pr" hidden></progress>
 <p id="st" role="status"></p>
@@ -730,6 +734,80 @@ function separar(linha, escolhidos, andar = false) {
     return novo;
   });
 }
+
+// Vários ângulos: cada câmera mede bem largura e altura e mal a profundidade; uma completa a outra.
+const mediana = l => l.sort((a, b) => a - b)[l.length >> 1];
+
+// quantos quadros "b" está adiantado em relação a "a": compara a altura de mãos, pés e cotovelos,
+// que é igual vista de qualquer lado
+function atraso(a, b) {
+  const sinal = p => p && [13, 14, 15, 16, 27, 28].map(k => p[k].y - (p[23].y + p[24].y) / 2);
+  const sa = a.map(sinal), sb = b.map(sinal), minimo = Math.ceil(0.6 * Math.min(a.length, b.length));
+  let melhor = 0, menor = Infinity;
+  for (let d = minimo - a.length; d <= b.length - minimo; d++) {
+    let soma = 0, n = 0;
+    for (let i = Math.max(0, -d); i < a.length && i + d < b.length; i++)
+      if (sa[i] && sb[i + d]) { soma += sa[i].reduce((t, v, k) => t + (v - sb[i + d][k]) ** 2, 0); n++; }
+    // empate (pessoa parada): fica com o menor atraso
+    const erro = n >= minimo / 2 ? soma / n + Math.abs(d) * 1e-9 : Infinity;
+    if (erro < menor) { menor = erro; melhor = d; }
+  }
+  return melhor;
+}
+
+// vistas = [{pontos, imagens, aspecto}]; a linha do tempo é a do vídeo mais de frente
+function fundir(vistas) {
+  const frente = v => mediana(v.pontos.filter(Boolean).map(p => {
+    const o = sub(p[11], p[12]);
+    return o.x / (Math.hypot(o.x, o.z) || 1);
+  })) ?? -2;
+  const notas = vistas.map(frente), base = vistas[notas.indexOf(Math.max(...notas))];
+  const outras = vistas.filter(v => v !== base && v.pontos.some(Boolean)).map(v => {
+    const d = atraso(base.pontos, v.pontos);
+    // giro entre as câmeras: média circular da diferença de direção do quadril
+    let sen = 0, cos = 0;
+    base.pontos.forEach((a, i) => {
+      const b = v.pontos[i + d];
+      if (!a || !b) return;
+      const g = Math.atan2(a[23].z - a[24].z, a[23].x - a[24].x) - Math.atan2(b[23].z - b[24].z, b[23].x - b[24].x);
+      sen += Math.sin(g);
+      cos += Math.cos(g);
+    });
+    return {...v, d, giro: Math.atan2(sen, cos)};
+  });
+  const todas = [{...base, d: 0, giro: 0}, ...outras];
+  const imagens = [...base.imagens];
+  const pontos = base.pontos.map((_, i) => {
+    const vistos = todas.filter(v => v.pontos[i + v.d]);
+    if (!vistos.length) return undefined;
+    const img = (vistos[0].imagens[i + vistos[0].d]).slice();
+    const p = Array.from({length: 33}, (_, k) => {
+      // soma das matrizes de peso (colunas m) e dos valores (b) para resolver m·x = b
+      const m = [{x: 0, y: 0, z: 0}, {x: 0, y: 0, z: 0}, {x: 0, y: 0, z: 0}];
+      let b = {x: 0, y: 0, z: 0}, visivel = 0;
+      for (const v of vistos) {
+        const q = v.pontos[i + v.d][k], c = Math.cos(v.giro), s = Math.sin(v.giro);
+        const r = {x: q.x * c - q.z * s, y: q.y, z: q.x * s + q.z * c};
+        const fundo = {x: -s, y: 0, z: c};
+        const peso = Math.max(0.05, q.visibility ?? 1) ** 2;
+        // a profundidade de cada câmera vale só 15%
+        const aplicar = u => vezes(sub(u, vezes(fundo, 0.85 * escalar(u, fundo))), peso);
+        [{x: 1, y: 0, z: 0}, {x: 0, y: 1, z: 0}, {x: 0, y: 0, z: 1}].forEach((e, j) => m[j] = soma(m[j], aplicar(e)));
+        b = soma(b, aplicar(r));
+        if ((q.visibility ?? 1) > visivel) {
+          visivel = q.visibility ?? 1;
+          if ((img[k].visibility ?? 1) <= 0.5) img[k] = v.imagens[i + v.d][k];
+        }
+      }
+      const det = escalar(m[0], vetorial(m[1], m[2]));
+      return {x: escalar(b, vetorial(m[1], m[2])) / det, y: escalar(m[0], vetorial(b, m[2])) / det,
+        z: escalar(m[0], vetorial(m[1], b)) / det, visibility: visivel};
+    });
+    imagens[i] = img;
+    return p;
+  });
+  return {pontos, imagens, aspecto: base.aspecto};
+}
 </script>
 
 <script type="module">
@@ -922,47 +1000,59 @@ function quadro(agora) {
 }
 requestAnimationFrame(quadro);
 
-$('arq').onchange = async () => {
-  const f = $('arq').files[0];
-  if (!f) return;
+$('multi').onchange = () => { $('arq').multiple = $('multi').checked; $('dicaMulti').hidden = !$('multi').checked; };
+
+async function analisar(f, rotulo) {
   const v = $('v');
+  URL.revokeObjectURL(v.src);
+  const pronto = esperar(v, 'loadeddata');
+  v.src = URL.createObjectURL(f);
+  v.load();
+  await pronto;
+  if (!isFinite(v.duration)) throw new Error('vídeo sem duração; grave pela câmera do celular');
+  const total = Math.floor(v.duration * fps);
+  const pontos = [], imagens = [];
+  for (let i = 0; i < total; i++) {
+    const foi = esperar(v, 'seeked');
+    v.currentTime = (i + 0.5) / fps;
+    await foi;
+    const r = detector.detectForVideo(v, relogio += 1000 / fps);
+    pontos.push(r.worldLandmarks[0]);
+    imagens.push(r.landmarks[0]);
+    $('st').textContent = `${rotulo}Analisando ${i + 1}/${total}`;
+    $('pr').hidden = false;
+    $('pr').max = total;
+    $('pr').value = i + 1;
+  }
+  return {pontos, imagens, aspecto: v.videoWidth / v.videoHeight};
+}
+
+$('arq').onchange = async () => {
+  const arquivos = [...$('arq').files];
+  if (!arquivos.length) return;
   $('arq').disabled = true;
   $('baixar').disabled = true;
   $('editor').hidden = true;
   linha = [];
   ops = [];
   refeitas = [];
+  quadros = [];
   try {
+    if (arquivos.length > 4) throw new Error('escolha no máximo 4 vídeos');
     $('st').textContent = 'Carregando detector (precisa de internet)...';
     const tipo = document.querySelector('[name=modo]:checked').value;
     await carregar(tipo);
     fps = MODOS[tipo];
-    URL.revokeObjectURL(v.src);
-    const pronto = esperar(v, 'loadeddata');
-    v.src = URL.createObjectURL(f);
-    v.load();
-    await pronto;
-    if (!isFinite(v.duration)) throw new Error('vídeo sem duração; grave pela câmera do celular');
-    const total = Math.floor(v.duration * fps);
-    quadros = [];
-    const pontos = [], imagens = [];
-    for (let i = 0; i < total; i++) {
-      const foi = esperar(v, 'seeked');
-      v.currentTime = (i + 0.5) / fps;
-      await foi;
-      const r = detector.detectForVideo(v, relogio += 1000 / fps);
-      pontos.push(r.worldLandmarks[0]);
-      imagens.push(r.landmarks[0]);
-      $('st').textContent = `Analisando ${i + 1}/${total}`;
-      $('pr').hidden = false;
-      $('pr').max = total;
-      $('pr').value = i + 1;
-    }
-    quadros = corrigirBracos(pontos).map((p, i) => p ? pose(p, imagens[i], v.videoWidth / v.videoHeight) : null);
+    const vistas = [];
+    for (const [n, f] of arquivos.entries())
+      vistas.push(await analisar(f, arquivos.length > 1 ? `Vídeo ${n + 1}/${arquivos.length}. ` : ''));
+    const {pontos, imagens, aspecto} = vistas.length > 1 ? fundir(vistas) : vistas[0];
+    const total = pontos.length;
+    quadros = corrigirBracos(pontos).map((p, i) => p ? pose(p, imagens[i], aspecto) : null);
     quadros = aprumar(quadros);
     const achados = quadros.filter(Boolean).length;
     if (!achados) throw new Error('nenhuma pessoa encontrada');
-    $('st').textContent = `Pronto: ${achados}/${total} quadros com pessoa.`;
+    $('st').textContent = `Pronto: ${achados}/${total} quadros com pessoa${vistas.length > 1 ? `, ${vistas.length} ângulos` : ''}.`;
     atualizar();
     ini = 0;
     fim = linha.length;

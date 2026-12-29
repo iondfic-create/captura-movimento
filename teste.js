@@ -2,7 +2,7 @@
 const assert = require('assert'), fs = require('fs');
 const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 const calc = html.match(/<script id="calc">([\s\S]*?)<\/script>/)[1];
-const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar, corrigirBracos, aprumar, separar, invasao, pose}')();
+const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar, corrigirBracos, aprumar, separar, invasao, pose, fundir, atraso}')();
 const q = {head: [0, 0, 0], rightArm: {d: {x: 0, y: -1, z: 0}, c: null}};
 const anim = f.animacao([q, q, q], 'x', false, null, true, 15);
 const linha = f.editar(f.amostrar(anim, 15), [{tipo: 'repetir', a: 0, b: 3}]);
@@ -74,4 +74,13 @@ const virado = (rad, orelha) => {
 const giros = f.amostrar(f.animacao([virado(0, 0), virado(0, 0), virado(1, 0.05)], 'x', false, null, true, 15, false, ['chest'], false, false, true), 15)[2];
 assert.ok(giros.root[1] > 30, 'corpo vira ' + giros.root);
 assert.ok(giros.head[2] > 10, 'cabeça inclina ' + giros.head);
+// duas câmeras a 90°, com profundidade errada e começo diferente: a junção acerta
+const real = i => Array.from({length: 33}, (_, k) => ({x: k % 2 ? 0.2 : -0.2, y: (k % 5) * 0.1 + Math.sin(i / 3 + k) * 0.2, z: [11, 12, 23, 24].includes(k) ? 0 : (k % 3) * 0.1, visibility: 1}));
+const camera = (giro, comeco, n) => ({aspecto: 1, imagens: Array.from({length: n}, () => img), pontos: Array.from({length: n}, (_, i) =>
+  real(i + comeco).map(p => ({...p, x: p.x * Math.cos(giro) + p.z * Math.sin(giro), z: (p.z * Math.cos(giro) - p.x * Math.sin(giro)) * 0.5})))});
+const a = camera(0, 0, 40), b = camera(Math.PI / 2, -4, 44);
+assert.strictEqual(f.atraso(a.pontos, b.pontos), 4);
+// cada câmera achata a profundidade pela metade
+const erro = l => l.reduce((t, p, i) => t + p.reduce((u, q, k) => u + Math.abs(q.z - real(i)[k].z), 0), 0);
+assert.ok(erro(f.fundir([b, a]).pontos) < erro(a.pontos) * 0.5);
 console.log('ok');
