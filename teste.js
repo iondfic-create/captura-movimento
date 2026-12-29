@@ -26,4 +26,10 @@ assert.ok(Math.abs(braco[10][13].z) < 0.01 && Math.abs(braco[0][13].z) < 0.06);
 // suavizar achata um pico só dentro do trecho
 const pico = [0, 0, 50, 0, 0].map(v => ({head: [v, 0, 0]}));
 assert.deepStrictEqual(f.editar(pico, [{tipo: 'suavizar', a: 2, b: 3}]).map(q => q.head[0]), [0, 0, 10, 0, 0]);
+// espelhar, congelar e força
+const par = [{rightArm: [10, 20, 30]}, {rightArm: [30, 20, 30]}];
+const op = (tipo, vezes) => f.editar(par, [{tipo, a: 0, b: 2, vezes}]);
+assert.deepStrictEqual(op('espelhar')[0], {leftArm: [10, -20, -30]});
+assert.deepStrictEqual(op('congelar')[1].rightArm, [10, 20, 30]);
+assert.deepStrictEqual(op('forca', 2).map(q => q.rightArm[0]), [0, 40]);
 console.log('ok');

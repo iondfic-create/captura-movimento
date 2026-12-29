@@ -122,24 +122,42 @@ button:disabled{pointer-events:none}
 <button type="button" id="marcarFim" data-info="O trecho termina na posição atual.">Fim aqui ]</button>
 <button type="button" id="tudo" data-info="Seleciona a animação inteira.">Tudo</button>
 </div>
-<h3>Editar o trecho</h3>
+<h3>Editando <span id="tSel"></span></h3>
 <div class="linha">
-<button type="button" id="suavizar" data-info="Tira o tremor do trecho. Toque de novo para suavizar mais.">〰 Suavizar</button>
+<button type="button" id="desfazer" data-info="Volta a última edição.">↶ Desfazer</button>
+<button type="button" id="refazer" data-info="Refaz a edição desfeita.">↷ Refazer</button>
+</div>
+<fieldset class="linha" id="abas" aria-label="Menu de edição">
+<label class="chip" data-info="Cortar, duplicar e inverter."><input type="radio" name="aba" value="abaCortar" checked><span>✂ Cortar</span></label>
+<label class="chip" data-info="Mudar o movimento do trecho."><input type="radio" name="aba" value="abaAjustar"><span>🎛 Ajustar</span></label>
+<label class="chip" data-info="Mudar a velocidade do trecho."><input type="radio" name="aba" value="abaTempo"><span>⏱ Tempo</span></label>
+</fieldset>
+<div id="abaCortar" class="aba">
+<div class="linha">
 <button type="button" id="cortar" data-info="Apaga o trecho.">✂ Cortar</button>
 <button type="button" id="manter" data-info="Apaga tudo que está fora do trecho.">Manter só</button>
 <button type="button" id="repetir" data-info="Repete o trecho uma vez.">⧉ Duplicar</button>
 <button type="button" id="inverter" data-info="O trecho toca de trás para frente.">⇄ Inverter</button>
 </div>
-<h3>Velocidade do trecho</h3>
+</div>
+<div id="abaAjustar" class="aba" hidden>
+<div class="linha">
+<button type="button" id="suavizar" data-info="Tira o tremor do trecho. Toque de novo para suavizar mais.">〰 Suavizar</button>
+<button type="button" id="espelhar" data-info="Troca direita e esquerda no trecho.">🪞 Espelhar</button>
+<button type="button" id="congelar" data-info="O trecho fica parado na primeira pose dele.">❄ Congelar</button>
+</div>
+<div class="linha">
+<button type="button" id="forte" data-info="Aumenta o movimento do trecho.">➕ Mais forte</button>
+<button type="button" id="fraco" data-info="Diminui o movimento do trecho.">➖ Mais fraco</button>
+</div>
+</div>
+<div id="abaTempo" class="aba" hidden>
 <div class="linha">
 <button type="button" data-v="0.25" data-info="Quatro vezes mais lento.">0,25×</button>
 <button type="button" data-v="0.5" data-info="Duas vezes mais lento.">0,5×</button>
 <button type="button" data-v="2" data-info="Duas vezes mais rápido.">2×</button>
 <button type="button" data-v="4" data-info="Quatro vezes mais rápido.">4×</button>
 </div>
-<div class="linha">
-<button type="button" id="desfazer" data-info="Volta a última edição.">↶ Desfazer</button>
-<button type="button" id="refazer" data-info="Refaz a edição desfeita.">↷ Refazer</button>
 </div>
 </section>
 
@@ -467,6 +485,18 @@ function editar(linha, ops) {
         const viz = [-2, -1, 0, 1, 2].map(d => linha[Math.max(0, Math.min(i + d, linha.length - 1))][osso][k]);
         return viz.reduce((t, x) => t + perto(x, v), 0) / viz.length;
       })])));
+    else if (['espelhar', 'congelar', 'forca'].includes(tipo)) {
+      // força: afasta ou aproxima cada quadro da média do trecho
+      const media = (osso, k) => trecho.reduce((t, q) => t + q[osso][k], 0) / trecho.length;
+      const novo = trecho.map(q => Object.fromEntries(Object.keys(q).map(osso => {
+        if (tipo === 'congelar') return [osso, trecho[0][osso]];
+        if (tipo === 'forca') return [osso, q[osso].map((v, k) => media(osso, k) + (v - media(osso, k)) * vezes)];
+        const outro = osso.replace(/^(right|left)/, l => l === 'right' ? 'left' : 'right');
+        const [x, y, z] = q[osso];
+        return [outro, osso === 'root' ? [-x, y, z] : [x, -y, -z]];
+      })));
+      linha = [...linha.slice(0, a), ...novo, ...linha.slice(b)];
+    }
     else if (tipo === 'cortar') linha = [...linha.slice(0, a), ...linha.slice(b)];
     else {
       const n = Math.max(1, Math.round(trecho.length / vezes));
@@ -624,6 +654,7 @@ const seg = i => (i / fps).toFixed(1) + 's';
 function rotulos() {
   $('tPos').textContent = seg(+$('pos').value);
   $('tTrecho').textContent = `${seg(ini)} a ${seg(fim)}`;
+  $('tSel').textContent = ini === 0 && fim === linha.length ? 'a animação inteira' : `${seg(fim - ini)} escolhidos`;
   const i = $('barra').firstElementChild.style;
   i.left = 100 * ini / linha.length + '%';
   i.width = 100 * (fim - ini) / linha.length + '%';
@@ -657,11 +688,17 @@ function recomecar(aviso) {
 function aplicar(tipo, vezes) {
   const op = {tipo, a: ini, b: fim, vezes};
   if (editar(linha, [op]).length < 2) return $('stEditor').textContent = 'Essa edição apagaria a animação inteira.';
+  const antigo = {ini, fim, tam: linha.length};
   ops.push(op);
   refeitas = [];
   recomecar('Editado.');
+  // mesma duração: mantém o trecho para aplicar outro ajuste
+  if (linha.length === antigo.tam) { ({ini, fim} = antigo); irPara(ini); tocar(true); }
 }
-for (const id of ['suavizar', 'cortar', 'manter', 'repetir', 'inverter']) $(id).onclick = () => aplicar(id);
+for (const id of ['suavizar', 'cortar', 'manter', 'repetir', 'inverter', 'espelhar', 'congelar']) $(id).onclick = () => aplicar(id);
+$('forte').onclick = () => aplicar('forca', 1.25);
+$('fraco').onclick = () => aplicar('forca', 0.8);
+$('abas').onchange = e => { for (const a of document.querySelectorAll('.aba')) a.hidden = a.id !== e.target.value; };
 for (const b of document.querySelectorAll('[data-v]')) b.onclick = () => aplicar('velocidade', +b.dataset.v);
 $('desfazer').onclick = () => { if (ops.length) { refeitas.push(ops.pop()); recomecar('Desfeito.'); } };
 $('refazer').onclick = () => { if (refeitas.length) { ops.push(refeitas.pop()); recomecar('Refeito.'); } };
