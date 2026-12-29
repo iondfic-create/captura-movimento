@@ -19,6 +19,7 @@ p{margin:6px 0}
 .dica{font-size:14px;opacity:.75}
 .linha{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;border:0;padding:0}
 .linha>*{flex:1 1 30%}
+.linha>[data-v]{flex-basis:20%}
 .chip{position:relative}
 .chip input{position:absolute;opacity:0;inset:0;margin:0}
 .chip span{display:block;text-align:center;padding:10px 6px;border:1px solid var(--borda);border-radius:10px}
@@ -36,11 +37,15 @@ button.ativo{border:2px solid var(--cor);font-weight:600}
 .arq span{display:block;text-align:center;padding:16px;border:2px dashed var(--cor);border-radius:10px;font-weight:600}
 .arq input:disabled+span{opacity:.4}
 .arq input:focus-visible+span{outline:3px solid var(--cor)}
-canvas{display:block;width:100%;touch-action:none;border-radius:10px;background:#0006}
+canvas{display:block;width:min(100%,38vh);margin:auto;touch-action:none;border-radius:10px;background:light-dark(#e8d5d5,#0d0506)}
+#palco{position:sticky;top:0;z-index:1;padding:4px 0;background:light-dark(#fff5f5,#170a0b)}
+#palco .linha{margin:6px 0 0}
+#palco button{padding:8px}
+h3{font-size:14px;margin:14px 0 0;opacity:.75}
 input[type=range]{width:100%;padding:0;accent-color:var(--cor)}
 dialog{width:min(92vw,440px);box-sizing:border-box;border:1px solid var(--cor);border-radius:14px;background:light-dark(#fff5f5,#170a0b);color:inherit}
 dialog::backdrop{background:#000a}
-#barra{height:10px;border-radius:5px;background:#8884;position:relative;margin-top:8px}
+#barra{height:28px;border-radius:5px;background:#8884;position:relative;margin-top:8px;touch-action:none;cursor:pointer}
 #barra i{position:absolute;top:0;bottom:0;background:var(--cor);border-radius:5px}
 progress{width:100%;margin-top:8px;accent-color:var(--cor)}
 [data-info]{-webkit-touch-callout:none;user-select:none}
@@ -89,8 +94,15 @@ button:disabled{pointer-events:none}
 
 <section id="editor" hidden>
 <h2>4. Ver e editar</h2>
+<div id="palco">
 <canvas id="tela" width="640" height="640" aria-label="Boneco animado. Arraste para girar."></canvas>
-<p class="dica">Arraste o boneco para girar.</p>
+<div class="linha">
+<button type="button" data-giro="0" data-info="Vê o boneco de frente.">Frente</button>
+<button type="button" data-giro="1.5708" data-info="Vê o boneco de lado.">Lado</button>
+<button type="button" data-giro="3.1416" data-info="Vê o boneco de costas.">Costas</button>
+</div>
+</div>
+<p class="dica">Arraste o boneco para girar. Arraste na barra para escolher o trecho.</p>
 <p id="stEditor" role="status"></p>
 <div id="barra" aria-hidden="true"><i></i></div>
 <input id="pos" type="range" min="0" value="0" aria-label="Posição na animação">
@@ -101,17 +113,24 @@ button:disabled{pointer-events:none}
 <button type="button" id="avancar" data-info="Avança um quadro.">⏭</button>
 </div>
 <div class="linha">
+<button type="button" id="ritmo" data-info="Muda só a velocidade da prévia. Não altera a animação.">Prévia 1×</button>
+<button type="button" id="soTrecho" aria-pressed="false" data-info="A prévia toca só o trecho escolhido.">Tocar só o trecho</button>
+</div>
+<h3>Trecho</h3>
+<div class="linha">
 <button type="button" id="marcarIni" data-info="O trecho começa na posição atual.">[ Início aqui</button>
 <button type="button" id="marcarFim" data-info="O trecho termina na posição atual.">Fim aqui ]</button>
 <button type="button" id="tudo" data-info="Seleciona a animação inteira.">Tudo</button>
 </div>
+<h3>Editar o trecho</h3>
 <div class="linha">
+<button type="button" id="suavizar" data-info="Tira o tremor do trecho. Toque de novo para suavizar mais.">〰 Suavizar</button>
 <button type="button" id="cortar" data-info="Apaga o trecho.">✂ Cortar</button>
 <button type="button" id="manter" data-info="Apaga tudo que está fora do trecho.">Manter só</button>
 <button type="button" id="repetir" data-info="Repete o trecho uma vez.">⧉ Duplicar</button>
 <button type="button" id="inverter" data-info="O trecho toca de trás para frente.">⇄ Inverter</button>
 </div>
-<p class="dica">Velocidade do trecho</p>
+<h3>Velocidade do trecho</h3>
 <div class="linha">
 <button type="button" data-v="0.25" data-info="Quatro vezes mais lento.">0,25×</button>
 <button type="button" data-v="0.5" data-info="Duas vezes mais lento.">0,5×</button>
@@ -443,6 +462,11 @@ function editar(linha, ops) {
     if (tipo === 'manter') linha = trecho;
     else if (tipo === 'inverter') linha = [...linha.slice(0, a), ...trecho.reverse(), ...linha.slice(b)];
     else if (tipo === 'repetir') linha = [...linha.slice(0, b), ...trecho, ...linha.slice(b)];
+    else if (tipo === 'suavizar') linha = linha.map((q, i) => i < a || i >= b ? q :
+      Object.fromEntries(Object.entries(q).map(([osso, r]) => [osso, r.map((v, k) => {
+        const viz = [-2, -1, 0, 1, 2].map(d => linha[Math.max(0, Math.min(i + d, linha.length - 1))][osso][k]);
+        return viz.reduce((t, x) => t + perto(x, v), 0) / viz.length;
+      })])));
     else if (tipo === 'cortar') linha = [...linha.slice(0, a), ...linha.slice(b)];
     else {
       const n = Math.max(1, Math.round(trecho.length / vezes));
@@ -637,7 +661,7 @@ function aplicar(tipo, vezes) {
   refeitas = [];
   recomecar('Editado.');
 }
-for (const id of ['cortar', 'manter', 'repetir', 'inverter']) $(id).onclick = () => aplicar(id);
+for (const id of ['suavizar', 'cortar', 'manter', 'repetir', 'inverter']) $(id).onclick = () => aplicar(id);
 for (const b of document.querySelectorAll('[data-v]')) b.onclick = () => aplicar('velocidade', +b.dataset.v);
 $('desfazer').onclick = () => { if (ops.length) { refeitas.push(ops.pop()); recomecar('Desfeito.'); } };
 $('refazer').onclick = () => { if (refeitas.length) { ops.push(refeitas.pop()); recomecar('Refeito.'); } };
@@ -658,10 +682,35 @@ $('marcarFim').onclick = () => { fim = +$('pos').value + 1; if (ini >= fim) ini 
 $('tudo').onclick = () => { ini = 0; fim = linha.length; rotulos(); };
 $('tela').onpointermove = e => { if (e.buttons) giro += e.movementX / 100; };
 for (const id of ['partes', 'torcao', 'andar', 'juntas', 'altura', 'loop']) $(id).addEventListener('change', atualizar);
+let ritmo = 1, soTrecho = false, ancora = null;
+$('ritmo').onclick = () => { ritmo = ritmo === 1 ? 0.5 : ritmo === 0.5 ? 0.25 : 1; $('ritmo').textContent = `Prévia ${String(ritmo).replace('.', ',')}×`; };
+$('soTrecho').onclick = () => {
+  soTrecho = !soTrecho;
+  $('soTrecho').classList.toggle('ativo', soTrecho);
+  $('soTrecho').setAttribute('aria-pressed', soTrecho);
+  if (soTrecho) tocar(true);
+};
+for (const b of document.querySelectorAll('[data-giro]')) b.onclick = () => { giro = +b.dataset.giro; };
+const quadroEm = e => {
+  const r = $('barra').getBoundingClientRect();
+  return Math.max(0, Math.min(linha.length - 1, Math.floor((e.clientX - r.left) / r.width * linha.length)));
+};
+// toque na barra só muda a posição; arrastar marca o trecho
+$('barra').onpointerdown = e => { $('barra').setPointerCapture(e.pointerId); ancora = quadroEm(e); irPara(ancora); };
+$('barra').onpointermove = e => {
+  if (ancora === null || !e.buttons) return;
+  const i = quadroEm(e);
+  if (Math.abs(i - ancora) < 2) return;
+  ini = Math.min(i, ancora);
+  fim = Math.max(i, ancora) + 1;
+  irPara(i);
+};
+$('barra').onpointerup = $('barra').onpointercancel = () => { ancora = null; };
 function quadro(agora) {
   if (linha.length) {
     if (tocando) {
-      tempo = (tempo + Math.min(agora - antes, 100) / 1000) % (linha.length / fps);
+      const a = soTrecho ? ini / fps : 0, total = (soTrecho ? fim - ini : linha.length) / fps;
+      tempo = a + (Math.max(0, tempo - a) + ritmo * Math.min(agora - antes, 100) / 1000) % total;
       $('pos').value = Math.floor(tempo * fps);
       $('tPos').textContent = seg(+$('pos').value);
     }

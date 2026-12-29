@@ -23,4 +23,7 @@ assert.deepStrictEqual(volta.map(q => q.head[0]), [0, 90, 180, 355]);
 const caido = z => Array.from({length: 33}, (_, i) => ({x: 0, y: i === 13 || i === 14 ? 0.3 : i === 15 || i === 16 ? 0.55 : 0, z: i >= 13 && i <= 16 ? z : 0}));
 const braco = f.corrigirBracos(Array.from({length: 20}, (_, i) => caido(i < 4 ? 0.3 : 0)));
 assert.ok(Math.abs(braco[10][13].z) < 0.01 && Math.abs(braco[0][13].z) < 0.06);
+// suavizar achata um pico só dentro do trecho
+const pico = [0, 0, 50, 0, 0].map(v => ({head: [v, 0, 0]}));
+assert.deepStrictEqual(f.editar(pico, [{tipo: 'suavizar', a: 2, b: 3}]).map(q => q.head[0]), [0, 0, 10, 0, 0]);
 console.log('ok');
