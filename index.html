@@ -69,7 +69,7 @@ button:disabled{pointer-events:none}
 <div class="linha">
 <button type="button" id="abrirJuntas" data-info="Abre a tela para escolher quais cotovelos e joelhos dobram.">Articulações</button>
 <label data-info="Braços e pernas giram no próprio eixo. Aparece com cotovelo ou joelho dobrado." class="chip"><input type="checkbox" id="torcao" checked><span>Torção</span></label>
-<label data-info="A animação repete sem parar." class="chip"><input type="checkbox" id="loop"><span>Repetir (loop)</span></label>
+<label data-info="A animação repete sem parar, sem salto entre o fim e o começo." class="chip"><input type="checkbox" id="loop"><span>Repetir (loop)</span></label>
 <label data-info="O corpo sobe e desce ao pular e agachar. Precisa das pernas no quadro." class="chip"><input type="checkbox" id="altura" checked><span>Pular e agachar</span></label>
 </div>
 </section>
@@ -454,6 +454,16 @@ function editar(linha, ops) {
   return linha;
 }
 
+// loop: o final vai se aproximando do primeiro quadro, sem salto na volta
+function fechar(linha, n) {
+  n = Math.min(n, linha.length >> 2);
+  return linha.map((q, i) => {
+    const w = (i - (linha.length - n) + 1) / (n + 1);
+    return w <= 0 ? q : Object.fromEntries(Object.entries(q).map(([osso, r]) =>
+      [osso, r.map((v, k) => v + (perto(linha[0][osso][k], v) - v) * w)]));
+  });
+}
+
 function exportar(linha, nome, loop, fps) {
   const bones = {};
   linha.forEach((q, i) => {
@@ -600,6 +610,7 @@ function atualizar() {
     $('torcao').checked, fps, $('andar').checked,
     [...document.querySelectorAll('#juntas :checked')].map(c => c.value), $('altura').checked);
   linha = editar(amostrar(anim, fps), ops);
+  if ($('loop').checked) linha = fechar(linha, Math.round(fps / 3));
   $('pos').max = linha.length - 1;
   fim = Math.min(fim, linha.length);
   ini = Math.min(ini, fim - 1);
@@ -643,7 +654,7 @@ $('marcarIni').onclick = () => { ini = +$('pos').value; if (fim <= ini) fim = li
 $('marcarFim').onclick = () => { fim = +$('pos').value + 1; if (ini >= fim) ini = 0; rotulos(); };
 $('tudo').onclick = () => { ini = 0; fim = linha.length; rotulos(); };
 $('tela').onpointermove = e => { if (e.buttons) giro += e.movementX / 100; };
-for (const id of ['partes', 'torcao', 'andar', 'juntas', 'altura']) $(id).addEventListener('change', atualizar);
+for (const id of ['partes', 'torcao', 'andar', 'juntas', 'altura', 'loop']) $(id).addEventListener('change', atualizar);
 function quadro(agora) {
   if (linha.length) {
     if (tocando) {
