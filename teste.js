@@ -2,13 +2,13 @@
 const assert = require('assert'), fs = require('fs');
 const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 const calc = html.match(/<script id="calc">([\s\S]*?)<\/script>/)[1];
-const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar, corrigirBracos, aprumar, separar, invasao}')();
+const f = new Function(calc + 'return {animacao, amostrar, editar, exportar, modelo, ligar, fechar, corrigirBracos, aprumar, separar, invasao, pose}')();
 const q = {head: [0, 0, 0], rightArm: {d: {x: 0, y: -1, z: 0}, c: null}};
 const anim = f.animacao([q, q, q], 'x', false, null, true, 15);
 const linha = f.editar(f.amostrar(anim, 15), [{tipo: 'repetir', a: 0, b: 3}]);
 assert.strictEqual(linha.length, 6);
 assert.ok(f.exportar(linha, 'x', true, 15).animations['animation.x'].bones.rightArm);
-assert.strictEqual(f.modelo()['minecraft:geometry'][0].bones.length, 11);
+assert.strictEqual(f.modelo()['minecraft:geometry'][0].bones.length, 12);
 const a0 = [0], a9 = [9];
 assert.deepStrictEqual(f.ligar([a0, a0, a0, a9, a9]), [[0], [3], [6], [9], [9]]);
 // pulo: quadril sobe meia perna em um quadro
@@ -45,4 +45,21 @@ for (const z of [25, -25]) {
   assert.ok(antes ? depois < 0.01 : depois === 0, z + ' ' + antes + ' ' + depois);
 }
 assert.deepStrictEqual(f.separar([{rightArm: [0, 0, 0]}], ['tronco', 'cabeca'])[0].rightArm, [0, 0, 0]);
+// tronco e ombros a partir dos 33 pontos: pessoa em pé, depois inclinada com o ombro esquerdo à frente
+const pontos = (frente, ombro) => {
+  const p = Array.from({length: 33}, () => ({x: 0, y: 0, z: 0, visibility: 1}));
+  const por = (i, x, y, z) => Object.assign(p[i], {x, y, z});
+  por(11, 0.2, -0.5, -frente - ombro); por(12, -0.2, -0.5, -frente + ombro);
+  por(23, 0.1, 0, 0); por(24, -0.1, 0, 0); por(25, 0.1, 0.4, 0); por(26, -0.1, 0.4, 0); por(27, 0.1, 0.8, 0); por(28, -0.1, 0.8, 0);
+  return p;
+};
+const img = Array.from({length: 33}, () => ({x: 0.5, y: 0.5}));
+const poses = [[0, 0], [0, 0], [0.2, 0.1]].map(a => f.pose(pontos(...a), img));
+const com = ombros => f.amostrar(f.animacao(poses, 'x', false, null, true, 15, false, ['chest'], false, ombros), 15)[2];
+const giro = com(false), solto = com(true);
+assert.ok(giro.chest[0] > 5 && giro.chest[1] > 5, 'inclina e gira ' + giro.chest);
+assert.ok(Math.abs(giro.rightLeg[0]) < 3, 'perna fica em pé ' + giro.rightLeg);
+assert.strictEqual(solto.chest[1], 0);
+assert.ok(solto['leftArm.pos'][2] < 0 && solto['rightArm.pos'][2] > 0);
+assert.ok(f.exportar([solto], 'x', false, 15).animations['animation.x'].bones.leftArm.position);
 console.log('ok');
